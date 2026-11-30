@@ -1,5 +1,17 @@
 # Changelog
 
+## [2.14.0] — 2026-11-30
+### Adicionado
+- **Regime de contratação no termo de responsabilidade** (CLT, PJ ou Estágio), obrigatório ao gerar o termo pela ficha do equipamento e pelo onboarding. A cláusula 3 muda conforme o regime:
+  - **CLT**: desconto em folha ou nas verbas rescisórias (art. 462, § 1º, da CLT), como antes;
+  - **PJ**: ressarcimento pelo Código Civil (arts. 186 e 927), com compensação nos pagamentos do contrato de prestação de serviços; pede razão social e CNPJ da empresa prestadora, e quem assina é o representante legal;
+  - **Estágio**: ressarcimento na forma acordada, sem desconto na bolsa.
+- Introdução e cláusula 4 com texto neutro para os três regimes.
+- Regime, razão social e CNPJ no PDF, na página de assinatura, no registro de evidências, no código de verificação e na exportação para Excel.
+
+### Observação
+- Termos gerados antes desta versão continuam com o texto original e o mesmo código de verificação.
+
 ## [2.13.0] — 2026-11-17
 ### Adicionado
 - **Importar CSV da Central** na tela Domínio: carrega o CSV do "Inventário em lote" da Central de Diagnóstico (um ou vários arquivos) e aplica igual ao coletor agendado.

@@ -11,7 +11,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&display=swap">
 <script src="config.js"></script>
 <script src="vendor/supabase.js"></script>
-<script src="termo-pdf.js?v=2.8.0"></script>
+<script src="termo-pdf.js?v=2.14.0"></script>
 <style>
 /* Página de documento: papel claro, cabeçalho azul-marinho da Zerbini, uma coluna legível no celular */
 :root{--paper:#ffffff;--bg:#eef2f7;--ink:#1e293b;--muted:#64748b;--line:#d5dde8;--navy:#0f1b33;--blue:#1d4ed8;--soft:#eef4ff;--ok:#0a7a52;--okbg:#e3f7ee;--warn:#955800;--warnbg:#fff2da;--danger:#c62828;
@@ -125,14 +125,20 @@ function render(d) {
   app.innerHTML = `
     <h1>Termo de Responsabilidade<span>Empréstimo de equipamento</span></h1>
     <p class="intro">${esc(T.introDe(d))}</p>
-    <ol class="cl">${T.CLAUSULAS.map((c, i) => `<li><i>${i + 1}</i><div>${esc(c)}</div></li>`).join("")}</ol>
+    <ol class="cl">${T.clausulasDe(d).map((c, i) => `<li><i>${i + 1}</i><div>${esc(c)}</div></li>`).join("")}</ol>
     ${equip}
       <div><label>Estado na entrega</label><p><span class="cond">${esc(cond)}</span></p></div>
       ${d.obs ? `<div style="grid-column:1/-1"><label>Observações</label><p>${esc(d.obs)}</p></div>` : ""}
       <div><label>Entregue por</label><p>${esc(d.entregue_por_nome || "TI")}</p></div>
       <div><label>Data</label><p>${esc(T.fmtData(d.criado_em))}</p></div>
     </div>
-    <h2>Seus dados</h2>
+    ${d.regime ? `<h2>Regime de contratação</h2>
+    <div class="kv">
+      <div><label>Regime</label><p>${esc(T.regimeNome(d.regime))}</p></div>
+      ${d.regime === "pj" ? `<div><label>Empresa (PJ)</label><p>${esc(d.pj_razao_social || "—")}</p></div><div><label>CNPJ</label><p>${esc(d.pj_cnpj || "—")}</p></div>` : ""}
+    </div>
+    ${d.regime === "pj" ? `<p style="margin:10px 0 0;font-size:14px;color:var(--muted)">Assine como representante legal da empresa prestadora.</p>` : ""}` : ""}
+    <h2>${d.regime === "pj" ? "Dados do representante" : "Seus dados"}</h2>
     <form id="f" novalidate>
       <label class="fld"><span>Nome completo <i>*</i></span><input id="nome" autocomplete="name" required minlength="5" maxlength="150" value="${esc(d.colaborador_nome)}"></label>
       <div class="row2">

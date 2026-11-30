@@ -20,7 +20,7 @@
 <script src="vendor/xlsx.full.min.js"></script>
 <script src="vendor/jspdf.umd.min.js"></script>
 <script src="vendor/qrcode.js"></script>
-<script src="termo-pdf.js?v=2.13.0"></script>
+<script src="termo-pdf.js?v=2.14.0"></script>
 <style>
 /* Layout: sidebar fixa de TI à esquerda + área de trabalho com cabeçalho, barra de filtros e tabela; vira barra superior no celular */
 :root{
@@ -228,6 +228,7 @@ legend.l{grid-column:1/-1;font-weight:800;color:var(--heading);font-size:15px;pa
 .seg label{flex:1;text-align:center;padding:9px 10px;cursor:pointer;font-weight:700;color:var(--muted);font-size:14px}
 .seg input{position:absolute;opacity:0;pointer-events:none}
 .seg label:has(input:checked){background:var(--accent-soft);color:var(--accent-2)}
+.regfs .seg{grid-column:1/-1}.regfs .wide{grid-column:1/-1}.regfs .pjf{display:none}.regfs:has(input[value=pj]:checked) .pjf{display:flex}.regfs:has(input[value=pj]:checked) p.pjf{display:block}
 .seg label:has(input:focus-visible){outline:2px solid var(--accent);outline-offset:-2px}
 .pick{border:1px solid var(--border);border-radius:10px;max-height:300px;overflow-y:auto}
 .pick label{display:grid;grid-template-columns:20px 72px minmax(0,1fr);gap:10px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--row);cursor:pointer;font-size:14px}
@@ -1308,7 +1309,7 @@ function confirmDelUser(id){
 
 
 // ---------- termos de responsabilidade ----------
-const TCOLS="id,token,ativo_id,tipo,dispositivo,marca,modelo,serie,condicao,obs,usuario_login,colaborador_nome,colaborador_email,cargo,telefone,entregue_por_nome,entregue_por_email,status,criado_em,expira_em,assinado_em,ip,hash,devolvido_em,devolvido_por,devolucao_obs,cancelado_em,origem,arquivo,arquivo_nome,onboarding_id,itens";
+const TCOLS="id,token,ativo_id,tipo,dispositivo,marca,modelo,serie,condicao,obs,usuario_login,colaborador_nome,colaborador_email,cargo,telefone,entregue_por_nome,entregue_por_email,status,criado_em,expira_em,assinado_em,ip,hash,devolvido_em,devolvido_por,devolucao_obs,cancelado_em,origem,arquivo,arquivo_nome,onboarding_id,itens,regime,pj_razao_social,pj_cnpj";
 const TSTAT={pendente:["Pendente","st-man"],expirado:["Link expirado","st-desc"],assinado:["Assinado","st-disp"],devolvido:["Devolvido","st-uso"],cancelado:["Cancelado","st-desc"]};
 const TF={q:"",st:"",or:""};
 const tStatus=t=> t.status==="pendente" && new Date(t.expira_em)<new Date() ? "expirado" : t.status;
@@ -1360,6 +1361,26 @@ function termosUsuarioHTML(login){
   const pill=(n,l,c)=>n?`<button class="pill ${c}" data-act="tuser" data-login="${esc(login)}">${n} ${l}</button>`:"";
   return `<div class="tpills">${pill(p,p>1?"pendentes":"pendente","st-man")}${pill(a,a>1?"assinados":"assinado","st-disp")}${pill(d,d>1?"devolvidos":"devolvido","st-uso")}</div>`;
 }
+// regime de contratação: muda a cláusula 3 (desconto em folha só vale para CLT)
+function regimeFS(p){
+  return `<fieldset class="regfs"><legend class="l">Regime de contratação <i>*</i></legend>
+      <div class="seg wide" role="radiogroup" aria-label="Regime de contratação">${TERMO.REGIMES.map(([k,l])=>`<label><input type="radio" name="${p}_reg" value="${k}">${l}</label>`).join("")}</div>
+      <label class="fld pjf"><span>Razão social da PJ <i>*</i></span><input id="${p}_pjrs" maxlength="150" placeholder="Empresa do prestador"></label>
+      <label class="fld pjf"><span>CNPJ da PJ <i>*</i></span><input id="${p}_pjcnpj" inputmode="numeric" maxlength="18" placeholder="00.000.000/0000-00" data-cnpj></label>
+      <p class="muted pjf wide" style="margin:0">Na PJ, quem assina é o representante legal da empresa prestadora. O valor de danos é ressarcido ou compensado nos pagamentos do contrato, sem desconto em folha.</p>
+    </fieldset>`;
+}
+function regimeLer(form,p){
+  const r=(form.querySelector(`input[name=${p}_reg]:checked`)||{}).value||"";
+  if(!r){ toast("Escolha o regime de contratação: CLT, PJ ou Estágio."); return null; }
+  if(r!=="pj") return {regime:r,pj_razao_social:null,pj_cnpj:null};
+  const rs=(document.getElementById(p+"_pjrs")?.value||"").trim(), cn=(document.getElementById(p+"_pjcnpj")?.value||"").replace(/\D/g,"");
+  if(rs.length<3){ toast("Informe a razão social da PJ."); return null; }
+  if(cn.length!==14){ toast("Informe o CNPJ da PJ com 14 dígitos."); return null; }
+  return {regime:r,pj_razao_social:rs,pj_cnpj:cn.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/,"$1.$2.$3/$4-$5")};
+}
+document.addEventListener("input",e=>{ const el=e.target; if(!el.matches||!el.matches("input[data-cnpj]")) return;
+  const v=el.value.replace(/\D/g,"").slice(0,14); el.value=v.replace(/^(\d{2})(\d)/,"$1.$2").replace(/^(\d{2})\.(\d{3})(\d)/,"$1.$2.$3").replace(/\.(\d{3})(\d)/,".$1/$2").replace(/(\d{4})(\d)/,"$1-$2"); });
 function gerarTermo(id){
   const x=S.items.find(i=>i.id===id); if(!x) return;
   const u=S.users.find(u=>norm(u.login)===norm(x.usuario))||{};
@@ -1376,6 +1397,7 @@ function gerarTermo(id){
       <label class="fld"><span>Nome completo</span><input id="t_nome" value="${esc(u.nome||"")}" placeholder="O colaborador confirma ao assinar"></label>
       <label class="fld wide"><span>E-mail corporativo</span><input id="t_email" type="email" value="${esc(u.email||"")}"></label>
     </fieldset>
+    ${regimeFS("t")}
     <fieldset><legend class="l">Estado do equipamento na entrega</legend>
       <div class="seg" role="radiogroup" aria-label="Estado do equipamento">${TERMO.CONDICOES.map(([k,l])=>`<label><input type="radio" name="t_cond" id="t_cond_${k}" value="${k}" ${k==="usado_bom"?"checked":""}>${l}</label>`).join("")}</div>
       <label class="fld wide"><span>Observações</span><textarea id="t_obs" placeholder="Ex.: acompanha carregador e mouse; pequeno risco na tampa"></textarea></label>
@@ -1389,7 +1411,8 @@ async function submitTermo(form){
   const x=S.items.find(i=>i.id===form.dataset.id); if(!x) return;
   const btn=document.getElementById("tBtn"), v=id=>(document.getElementById(id)?.value||"").trim();
   const login=v("t_login").toLowerCase(); if(!login){ toast("Informe o login do colaborador."); return; }
-  const row={ativo_id:x.id,tipo:x.tipo,dispositivo:x.dispositivo,marca:x.fabricante||"",modelo:x.modelo||"",serie:x.serie||"",
+  const reg=regimeLer(form,"t"); if(!reg) return;
+  const row={...reg,ativo_id:x.id,tipo:x.tipo,dispositivo:x.dispositivo,marca:x.fabricante||"",modelo:x.modelo||"",serie:x.serie||"",
     condicao:(form.querySelector("input[name=t_cond]:checked")||{}).value||"usado_bom",obs:v("t_obs"),usuario_login:login,
     colaborador_nome:v("t_nome"),colaborador_email:v("t_email").toLowerCase(),entregue_por_nome:meuNome(),entregue_por_email:SB_USER.email};
   btn.disabled=true;
@@ -1532,7 +1555,7 @@ function exportTermos(){
   if(!window.XLSX){ toast("A biblioteca de Excel não carregou. Recarregue a página."); return; }
   const cond=k=>(TERMO.CONDICOES.find(c=>c[0]===k)||["",""])[1];
   const rows=termosFiltrados().map(t=>({"Gerado em":fDH(t.criado_em),"Patrimônio":t.dispositivo,"Tipo":TYPES[t.tipo]?.one||t.tipo,"Marca":t.marca,"Modelo":t.modelo,"Nº de série":t.serie,
-    "Estado na entrega":cond(t.condicao),"Observações":t.obs,"Colaborador":t.colaborador_nome,"Login":t.usuario_login,"E-mail":t.colaborador_email,"Cargo":t.cargo,"Telefone":t.telefone,
+    "Estado na entrega":cond(t.condicao),"Observações":t.obs,"Regime":TERMO.regimeNome(t.regime)||(t.origem==="papel"?"":"CLT (termo anterior à v2.14)"),"Empresa (PJ)":t.pj_razao_social||"","CNPJ (PJ)":t.pj_cnpj||"","Colaborador":t.colaborador_nome,"Login":t.usuario_login,"E-mail":t.colaborador_email,"Cargo":t.cargo,"Telefone":t.telefone,
     "Entregue por":t.entregue_por_nome,"Origem":t.origem==="papel"?"Papel (digitalizado)":"Digital","Arquivo":t.arquivo_nome||"","Status":(TSTAT[tStatus(t)]||[t.status])[0],"Assinado em":t.origem==="papel"?fData(t.assinado_em):fDH(t.assinado_em),"IP":t.ip||"","Código de verificação":t.hash||"",
     "Devolvido em":fDH(t.devolvido_em),"Recebido por":t.devolvido_por||"","Obs. devolução":t.devolucao_obs||""}));
   const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(rows),"Termos");
@@ -2146,6 +2169,7 @@ function onbTermo(id){
       <label class="fld"><span>Telefone</span><input id="ot_tel" value="${esc(o.telefone||"")}"></label>
       <label class="fld wide"><span>E-mail corporativo</span><input id="ot_email" type="email" value="${esc(o.email_corporativo||u.email||"")}"></label>
     </fieldset>
+    ${regimeFS("ot")}
     <fieldset><legend class="l">Estado dos equipamentos na entrega</legend>
       <div class="seg" role="radiogroup" aria-label="Estado dos equipamentos">${TERMO.CONDICOES.map(([k,l])=>`<label><input type="radio" name="ot_cond" value="${k}" ${k==="usado_bom"?"checked":""}>${l}</label>`).join("")}</div>
       <label class="fld wide"><span>Observações</span><textarea id="ot_obs" placeholder="Ex.: notebook acompanha carregador e mochila"></textarea></label>
@@ -2158,11 +2182,12 @@ async function submitOnbTermo(form){
   const o=S.onb.find(x=>x.id===form.dataset.id); if(!o) return; const L=oLinks(o.id);
   const v=id=>(document.getElementById(id)?.value||"").trim(), login=v("ot_login").toLowerCase();
   if(!login){ toast("Informe o login do colaborador."); return; }
+  const reg=regimeLer(form,"ot"); if(!reg) return;
   const itens=L.map(l=>{ const x=S.items.find(i=>i.id===l.ativo_id)||{}; return {ativo_id:l.ativo_id,tipo:l.tipo||x.tipo||"",dispositivo:l.dispositivo||x.dispositivo||"",marca:x.fabricante||"",modelo:[x.subtipo,x.modelo].filter(Boolean).join(" "),serie:x.serie||""}; });
   const um=itens.length===1?itens[0]:null;
   const row={ativo_id:itens[0].ativo_id,tipo:itens[0].tipo,dispositivo:itens.map(i=>i.dispositivo).join(", "),marca:um?um.marca:"",modelo:um?um.modelo:"",serie:um?um.serie:"",
     condicao:(form.querySelector("input[name=ot_cond]:checked")||{}).value||"usado_bom",obs:v("ot_obs"),usuario_login:login,colaborador_nome:v("ot_nome"),
-    colaborador_email:v("ot_email").toLowerCase(),cargo:v("ot_cargo"),telefone:v("ot_tel"),entregue_por_nome:meuNome(),entregue_por_email:SB_USER.email,onboarding_id:o.id,itens};
+    colaborador_email:v("ot_email").toLowerCase(),cargo:v("ot_cargo"),telefone:v("ot_tel"),entregue_por_nome:meuNome(),entregue_por_email:SB_USER.email,onboarding_id:o.id,itens,...reg};
   const btn=document.getElementById("otBtn"); btn.disabled=true;
   try{
     for(const t of S.termos.filter(t=>t.onboarding_id===o.id&&t.status==="pendente")){ const {error}=await sb.from("termos").update({status:"cancelado"}).eq("id",t.id); if(error) throw error; }

@@ -7,7 +7,12 @@
   const TIPOS = { notebook: "Notebook", desktop: "Desktop", celular: "Celular", tablet: "Tablet", impressora: "Impressora", coletor: "Coletor", monitor: "Monitor", periferico: "Periférico" };
   // termo com vários equipamentos (onboarding): lista em t.itens
   const itensDe = t => Array.isArray(t && t.itens) && t.itens.length ? t.itens : null;
-  const introDe = t => { const it = itensDe(t); return it && it.length > 1 ? INTRO_VARIOS : INTRO; };
+  // Termos gerados antes da v2.14.0 não têm regime: continuam com o texto original (CLT) com que foram assinados.
+  const REGIMES = [["clt", "CLT"], ["pj", "Pessoa Jurídica (PJ)"], ["estagio", "Estágio"]];
+  const regimeNome = k => (REGIMES.find(r => r[0] === k) || ["", ""])[1];
+  const INTRO_R = `Recebi da empresa ${EMPRESA}, CNPJ ${CNPJ}, a título de empréstimo, o equipamento especificado neste termo de responsabilidade, para uso exclusivo na execução das atividades decorrentes do meu vínculo com a empresa, comprometendo-me a mantê-lo em perfeito estado de conservação, ficando ciente de que:`;
+  const INTRO_R_VARIOS = `Recebi da empresa ${EMPRESA}, CNPJ ${CNPJ}, a título de empréstimo, os equipamentos especificados neste termo de responsabilidade, para uso exclusivo na execução das atividades decorrentes do meu vínculo com a empresa, comprometendo-me a mantê-los em perfeito estado de conservação, ficando ciente de que:`;
+  const introDe = t => { const it = itensDe(t), v = it && it.length > 1; return t && t.regime ? (v ? INTRO_R_VARIOS : INTRO_R) : (v ? INTRO_VARIOS : INTRO); };
   const CLAUSULAS = [
     "O equipamento deverá ser utilizado ÚNICA e EXCLUSIVAMENTE a serviço da empresa, tendo em vista a atividade a ser exercida pelo utilizador.",
     "Em caso de dano, inutilização, perda ou extravio do equipamento, devo comunicar IMEDIATAMENTE ao setor competente.",
@@ -15,6 +20,18 @@
     "Terminando os serviços ou em caso de rescisão contratual, devolverei o equipamento completo ao setor responsável, nas mesmas condições registradas no momento da entrega, considerando o desgaste natural de uso.",
     "Estando os equipamentos em minha posse, estarei sujeito a inspeções sem prévio aviso quanto às suas condições de uso, conservação e funcionamento."
   ];
+  const CLAUSULA3 = {
+    clt: CLAUSULAS[2],
+    pj: "Nos termos dos arts. 186 e 927 do Código Civil, se o dano, inutilização, perda ou extravio decorrer de culpa (imprudência, imperícia ou negligência), mau uso ou dolo do prestador ou de seus prepostos, devidamente apurados, o prestador ressarcirá à empresa o valor correspondente ao reparo ou à substituição por equipamento de mesma marca/equivalente. O valor poderá ser compensado com os valores devidos pela empresa ao prestador em razão do contrato de prestação de serviços, mediante comunicação prévia, ou pago diretamente, podendo ser parcelado mediante acordo.",
+    estagio: "Se o dano, inutilização, perda ou extravio decorrer de culpa (imprudência, imperícia ou negligência), mau uso ou dolo do estagiário, devidamente apurados em procedimento interno, o estagiário ressarcirá à empresa o valor correspondente ao reparo ou à substituição por equipamento de mesma marca/equivalente, na forma acordada entre as partes, podendo o valor ser parcelado."
+  };
+  const CLAUSULA4_R = "Ao término das atividades ou em caso de encerramento do vínculo com a empresa (rescisão do contrato de trabalho, de prestação de serviços ou de estágio), devolverei o equipamento completo ao setor responsável, nas mesmas condições registradas no momento da entrega, considerando o desgaste natural de uso.";
+  const clausulasDe = t => {
+    if (!t || !t.regime || !CLAUSULA3[t.regime]) return CLAUSULAS;
+    const c = CLAUSULAS.slice(); c[2] = CLAUSULA3[t.regime]; c[3] = CLAUSULA4_R; return c;
+  };
+  // quem assina: empregado (CLT/termos antigos), representante da PJ ou estagiário
+  const papelDe = t => !t || !t.regime ? "EMPREGADO / UTILIZADOR" : t.regime === "pj" ? "REPRESENTANTE DA PJ / UTILIZADOR" : t.regime === "estagio" ? "ESTAGIÁRIO / UTILIZADOR" : "EMPREGADO / UTILIZADOR";
   const DECLARACAO = "Declaro que li, estou ciente e de acordo com os termos e condições neste apresentado.";
   const CONDICOES = [["novo", "Novo e em perfeito estado"], ["usado_bom", "Usado em boas condições"], ["usado_ressalvas", "Usado com ressalvas"]];
   const TZ = "America/Sao_Paulo";
@@ -35,6 +52,7 @@
         t.colaborador_email, t.entregue_por_nome, t.entregue_por_email, iso, await hex(t.assinatura)];
       const it = itensDe(t);
       if (it) partes.push(await hex(it.map(i => ["ativo_id", "tipo", "dispositivo", "marca", "modelo", "serie"].map(k => i[k] ?? "").join(":")).join(";")));
+      if (t.regime) partes.push([t.regime, t.pj_razao_social ?? "", t.pj_cnpj ?? ""].join(":"));
       return (await hex(partes.filter(v => v !== null && v !== undefined).join("|"))) === t.hash;
     } catch (e) { return null; }
   }
@@ -65,7 +83,7 @@
     font(9.3, false); const intro = d.splitTextToSize(introDe(t), W); d.text(intro, X, y); y += intro.length * lh(9.3) + 2.5;
 
     // Cláusulas
-    CLAUSULAS.forEach((c, i) => {
+    clausulasDe(t).forEach((c, i) => {
       font(8.8, false); const ls = d.splitTextToSize(c, W - 19); const h = Math.max(10, ls.length * lh(8.8) + 4.5);
       d.setDrawColor(...LINE); d.setLineWidth(0.25); d.roundedRect(X, y, W, h, 1.5, 1.5, "S");
       d.setFillColor(...BLUE); d.roundedRect(X + 3.5, y + h / 2 - 3.5, 7, 7, 1, 1, "F");
@@ -140,14 +158,24 @@
     d.setDrawColor(...LINE); d.line(X + 9, y + 4.5, X + 72, y + 4.5); d.line(X + 76 + aw, y + 4.5, X + 146, y + 4.5); d.line(X + 158, y + 4.5, R, y + 4.5);
     y += 8;
 
-    // Identificação do empregado
-    need(32);
-    y = secao("IDENTIFICAÇÃO DO EMPREGADO / UTILIZADOR", y + 5);
+    // Identificação do empregado / prestador / estagiário
+    need(t.regime ? (t.regime === "pj" ? 46 : 39) : 32);
+    y = secao("IDENTIFICAÇÃO DO " + papelDe(t), y + 5);
     const linha = (label, val, x, yy, x2) => {
       font(6.8, false, MUTED); d.text(label, x, yy); const lw = d.getTextWidth(label) + 2;
       font(8.8, true); d.text(d.splitTextToSize(String(val || ""), x2 - x - lw)[0] || "", x + lw, yy);
       d.setDrawColor(...LINE); d.line(x + lw, yy + 1, x2, yy + 1);
     };
+    if (t.regime) {
+      font(6.8, false, MUTED); d.text("REGIME DE CONTRATAÇÃO:", X, y + 3.5);
+      REGIMES.forEach(([k, l], i) => {
+        const cx = X + 34 + i * 50; d.setDrawColor(...INK); d.setLineWidth(0.25); d.rect(cx, y + 0.6, 3.6, 3.6, "S");
+        if (t.regime === k) { d.setLineWidth(0.5); d.line(cx + 0.6, y + 1.2, cx + 3, y + 3.6); d.line(cx + 3, y + 1.2, cx + 0.6, y + 3.6); d.setLineWidth(0.25); }
+        font(7.6, t.regime === k, t.regime === k ? INK : MUTED); d.text(l.toUpperCase(), cx + 5.5, y + 3.5);
+      });
+      y += 7;
+      if (t.regime === "pj") { linha("EMPRESA (RAZÃO SOCIAL):", t.pj_razao_social, X, y + 3.5, X + 128); linha("CNPJ:", t.pj_cnpj, X + 134, y + 3.5, R); y += 7; }
+    }
     linha("NOME COMPLETO:", t.colaborador_nome, X, y + 3.5, R); y += 7;
     linha("CARGO / FUNÇÃO:", t.cargo, X, y + 3.5, X + 118); linha("TELEFONE:", t.telefone, X + 124, y + 3.5, R); y += 7;
     linha("E-MAIL CORPORATIVO:", t.colaborador_email, X, y + 3.5, R); y += 8;
@@ -155,12 +183,12 @@
     // Declaração + assinatura
     const bh = 27; need(bh + 2); d.setFillColor(...SOFT); d.roundedRect(X, y, W, bh, 2, 2, "F");
     font(8.3, false); d.text(DECLARACAO, X + 4, y + 6);
-    font(6.8, false, MUTED); d.text("ASSINATURA DO EMPREGADO / UTILIZADOR:", X + 4, y + 22); d.text("DATA:", X + 150, y + 22);
-    d.setDrawColor(...INK); d.setLineWidth(0.3); d.line(X + 58, y + 22.6, X + 144, y + 22.6); d.line(X + 158, y + 22.6, R - 4, y + 22.6);
+    font(6.8, false, MUTED); d.text("ASSINATURA DO " + papelDe(t) + ":", X + 4, y + 22); d.text("DATA:", X + 150, y + 22);
+    d.setDrawColor(...INK); d.setLineWidth(0.3); const ax = Math.max(58, d.getTextWidth("ASSINATURA DO " + papelDe(t) + ":") + 6); d.line(X + ax, y + 22.6, X + 144, y + 22.6); d.line(X + 158, y + 22.6, R - 4, y + 22.6);
     if (assinado && t.assinatura) {
       try {
         const p = d.getImageProperties(t.assinatura); const mw = 84, mh = 14; const s = Math.min(mw / p.width, mh / p.height);
-        const iw = p.width * s, ih = p.height * s; d.addImage(t.assinatura, "PNG", X + 58 + (86 - iw) / 2, y + 22 - ih, iw, ih);
+        const iw = p.width * s, ih = p.height * s; d.addImage(t.assinatura, "PNG", X + ax + (144 - ax - iw) / 2, y + 22 - ih, iw, ih);
       } catch (e) { }
       font(8.8, true); d.text(fmtData(t.assinado_em), X + 158, y + 21.6);
     }
@@ -191,7 +219,8 @@
       if (itens) kv(itens.length > 1 ? `Equipamentos (${itens.length})` : "Equipamento", itens.map(i => [i.dispositivo, TIPOS[i.tipo] || i.tipo, i.marca, i.modelo, i.serie ? "S/N " + i.serie : ""].filter(Boolean).join(" · ")).join("\n"));
       else kv("Equipamento", [t.dispositivo, t.marca, t.modelo, t.serie ? "S/N " + t.serie : ""].filter(Boolean).join(" · "));
       kv("Estado na entrega", (CONDICOES.find(c => c[0] === t.condicao) || ["", ""])[1] + (t.obs ? " — " + t.obs : ""));
-      kv("Colaborador", t.colaborador_nome);
+      if (t.regime) kv("Regime de contratação", regimeNome(t.regime) + (t.regime === "pj" ? ` — ${t.pj_razao_social || ""}, CNPJ ${t.pj_cnpj || ""}` : ""));
+      kv(t.regime === "pj" ? "Representante" : "Colaborador", t.colaborador_nome);
       kv("Cargo / telefone", [t.cargo, t.telefone].filter(Boolean).join(" · "));
       kv("E-mail informado", t.colaborador_email);
       kv("Login no sistema", t.usuario_login);
@@ -215,5 +244,5 @@
     return d;
   }
 
-  window.TERMO = { EMPRESA, CNPJ, INTRO, INTRO_VARIOS, TIPOS, itensDe, introDe, CLAUSULAS, DECLARACAO, CONDICOES, fmtData, fmtDataHora, codigo, verificar, pdf };
+  window.TERMO = { EMPRESA, CNPJ, INTRO, INTRO_VARIOS, TIPOS, itensDe, introDe, CLAUSULAS, REGIMES, regimeNome, clausulasDe, papelDe, DECLARACAO, CONDICOES, fmtData, fmtDataHora, codigo, verificar, pdf };
 })();
