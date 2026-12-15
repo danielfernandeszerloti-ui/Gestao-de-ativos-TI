@@ -20,7 +20,7 @@
 <script src="vendor/xlsx.full.min.js"></script>
 <script src="vendor/jspdf.umd.min.js"></script>
 <script src="vendor/qrcode.js"></script>
-<script src="termo-pdf.js?v=2.14.0"></script>
+<script src="termo-pdf.js?v=2.15.0"></script>
 <style>
 /* Layout: sidebar fixa de TI à esquerda + área de trabalho com cabeçalho, barra de filtros e tabela; vira barra superior no celular */
 :root{
@@ -620,7 +620,7 @@ const OBS = {k:"obs", l:"Observações"};
 const fieldsOf = t => [...COMMON, ...TYPES[t].extra, OBS];
 
 // ---------- estado ----------
-const S = { view:"dashboard", q:"", fStatus:"", fSetor:"", items:[], users:[], termos:[], onb:[], onbAtivos:[], onbCheck:[], onbOpc:[], onbMod:[], onbCompras:[], cfg:{}, estMin:[], racks:[], conex:[], vms:[], sist:[], sistItens:[], manut:[], dom:[], domCol:null, uq:"", ready:false, mode:"loading", canWrite:true };
+const S = { view:"dashboard", q:"", fStatus:"", fSetor:"", items:[], users:[], termos:[], onb:[], onbAtivos:[], onbCheck:[], onbOpc:[], onbMod:[], onbCompras:[], cfg:{}, estMin:[], racks:[], conex:[], vms:[], sist:[], sistItens:[], manut:[], dom:[], domCol:null, iaF:[], iaU:[], iaLev:[], uq:"", ready:false, mode:"loading", canWrite:true };
 const cap = { db:null, assets:null, downloads:null };
 let pendingPhoto = null; // {blob, dataUrl}
 let importRows = null;
@@ -706,6 +706,7 @@ async function sbLoad(which){
   if(!inv){ await Promise.all(jobs); if(S.ready) refresh(); return; }
   if(!which||which==="infra") jobs.push(infraLoad());
   if(!which||which==="dominio") jobs.push(domLoad());
+  if(!which||which==="ia") jobs.push(iaLoad());
   if(!which||which==="estmin") jobs.push(sb.from("estoque_minimos").select("*").then(({data,error})=>{ if(!error) S.estMin=data||[]; }));
   if(!which||which==="ativos") jobs.push(sb.from("ativos").select("*").then(({data,error})=>{ if(!error) S.items=(data||[]).map(rowToItem); }));
   if(!which||which==="usuarios") jobs.push(sb.from("usuarios").select("*").then(({data,error})=>{ if(!error) S.users=data||[]; }));
@@ -756,6 +757,9 @@ async function startSession(session){
       .on("postgres_changes",{event:"*",schema:"public",table:"ativos_manutencoes"},()=>sbDeb("infra"))
       .on("postgres_changes",{event:"*",schema:"public",table:"ativos_dominio"},()=>sbDeb("dominio"))
       .on("postgres_changes",{event:"*",schema:"public",table:"dominio_coletas"},()=>sbDeb("dominio"))
+      .on("postgres_changes",{event:"*",schema:"public",table:"ia_ferramentas"},()=>sbDeb("ia"))
+      .on("postgres_changes",{event:"*",schema:"public",table:"ia_usos"},()=>sbDeb("ia"))
+      .on("postgres_changes",{event:"*",schema:"public",table:"ia_levantamentos"},()=>sbDeb("ia"))
       .on("postgres_changes",{event:"INSERT",schema:"public",table:"onboarding_eventos"},p=>{ if(OB.sel && p.new && p.new.onboarding_id===OB.sel) sbDeb("onbev"); })
       .subscribe();
   }
@@ -871,7 +875,7 @@ function renderMenu(){
   const infra = [["infra","Visão geral","layers",nInf], ...Object.entries(TYPES).filter(([k,t])=>t.infra).map(([k,t])=>[k,t.label,t.icon,byType(k).length]), ["racks","Racks","rack",null], ["sistemas","Sistemas","layers",null]];
   const pend = S.termos.filter(t=>tStatus(t)==="pendente").length;
   const nEst = sb ? (estPrecisa().length||null) : null;
-  const tools = [["onboarding","Onboarding","onb",nOnb],["aprovacoes","Compras","cart",nApr],["estoque","Estoque","box",nEst],["termos","Termos","sign",sb?(pend||null):null],["etiquetas","Etiquetas","tag",null],["inventario","Inventário","check",null],["dominio","Domínio","server",sb?(domSemCadastro().length||null):null]];
+  const tools = [["onboarding","Onboarding","onb",nOnb],["aprovacoes","Compras","cart",nApr],["estoque","Estoque","box",nEst],["termos","Termos","sign",sb?(pend||null):null],["etiquetas","Etiquetas","tag",null],["inventario","Inventário","check",null],["dominio","Domínio","server",sb?(domSemCadastro().length||null):null],["ia","IAs","shield",sb?(iaAltos().length||null):null]];
   document.getElementById("menu").innerHTML = items.map(btn).join("") + `<div class="navsep">Infraestrutura</div>` + infra.map(btn).join("") + `<div class="navsep">Ferramentas</div>` + tools.map(btn).join("");
 }
 function go(v){ if(SO_ONB() && !viewsPermitidas().includes(v)) v=viewsPermitidas()[0]; S.view=v; OB.sel=null; if(v==="onboarding"){ try{ if(/^#onb-/.test(location.hash)) history.replaceState(null,"",location.pathname+location.search); }catch(e){} } S.q=""; S.fStatus=""; S.fSetor=""; S.uq=""; render(); window.scrollTo(0,0); try{localStorage.setItem("ga-view",v);}catch(e){} }
@@ -893,6 +897,7 @@ function render(){
   else if (S.view==="racks") m.innerHTML = racksHTML();
   else if (S.view==="sistemas") m.innerHTML = sistemasHTML();
   else if (S.view==="dominio") m.innerHTML = dominioHTML();
+  else if (S.view==="ia"){ if(!sb){ m.innerHTML=`<div class="head"><div><h1>Inventário de IAs</h1></div></div><div class="card empty"><b>Disponível na versão com login</b>O inventário de IAs usa o banco de dados do sistema.</div>`; } else { m.innerHTML = iaHTML(); iaUpdate(); } }
   else if (S.view==="estoque"){ m.innerHTML = estoqueHTML(); if(!EST.hist) estLoadHist().then(()=>{ if(S.view==="estoque") refresh(); }); }
   else if (TYPES[S.view]){ m.innerHTML = listShell(S.view); updateTable(); }
   else { S.view="dashboard"; m.innerHTML = dashboardHTML(); }
@@ -910,6 +915,7 @@ function refresh(){
   else if (S.view==="aprovacoes") document.getElementById("main").innerHTML = aprovHTML();
   else if (["infra","racks","sistemas"].includes(S.view)){ const y=window.scrollY; render(); window.scrollTo(0,y); }
   else if (S.view==="dominio"){ const ae=document.activeElement; if(ae&&ae.id==="domq") domUpdate(); else { const y=window.scrollY; document.getElementById("main").innerHTML = dominioHTML(); window.scrollTo(0,y); } }
+  else if (S.view==="ia"){ if(sb) iaRender(); }
   else if (S.view==="estoque"){ const ae=document.activeElement; if(!(ae&&ae.classList&&ae.classList.contains("estmin"))){ const y=window.scrollY; document.getElementById("main").innerHTML = estoqueHTML(); window.scrollTo(0,y); } }
   else updateTable();
   const tb=document.getElementById("termoBox"); if(tb) tb.innerHTML=termoBoxHTML(tb.dataset.ativo);
@@ -3516,6 +3522,278 @@ function infraSubmit(f){
   if(!H[f.id]) return false; H[f.id](f); return true;
 }
 
+// ---------- inventário de IAs ----------
+const IA_CAT = {assistente:"Assistente / chat", imagem:"Imagem e vídeo", codigo:"Programação", transcricao:"Transcrição e reuniões", embutida:"IA dentro de outro sistema", automacao:"Automação / agentes", outro:"Outro"};
+const IA_ST = {aprovada:["Aprovada","st-ok"], avaliacao:["Em avaliação","st-man"], restrita:["Uso restrito","st-res"], proibida:["Proibida","st-bad"]};
+const IA_DP = {nenhum:["Nenhum dado da empresa",0], publicos:["Só dados públicos",1], internos:["Até dados internos",2], confidenciais:["Inclusive confidenciais",3]};
+const IA_TREINA = {nao:"Não usa", sim:"Usa os dados", desconhecido:"Não verificado"};
+const IA_DADOS = {publicos:["Públicos",1], internos:["Internos",2], codigo:["Código-fonte",2], pessoais_clientes:["Dados pessoais de clientes",3], pessoais_colaboradores:["Dados pessoais de colaboradores",3], financeiros:["Financeiros",3], estrategicos:["Estratégicos / contratos",3]};
+const IA_FREQ = {diaria:"Diária", semanal:"Semanal", eventual:"Eventual"};
+const IA_CONTA = {corporativa:"Corporativa", pessoal:"Pessoal", desconhecida:"Não sei"};
+const IA_RISCO = [["Baixo","st-ok"],["Médio","st-man"],["Alto","st-bad"]];
+// ponto de partida: ferramentas mais comuns, todas "em avaliação" até a TI definir a política
+const IA_CATALOGO = [["ChatGPT","OpenAI","assistente","https://chatgpt.com"],["Gemini","Google","assistente","https://gemini.google.com"],["Microsoft Copilot","Microsoft","assistente","https://copilot.microsoft.com"],
+  ["Claude","Anthropic","assistente","https://claude.ai"],["Perplexity","Perplexity AI","assistente","https://www.perplexity.ai"],["DeepSeek","DeepSeek","assistente","https://chat.deepseek.com"],
+  ["Meta AI (WhatsApp)","Meta","assistente",""],["Canva (recursos de IA)","Canva","imagem","https://www.canva.com"],["GitHub Copilot","GitHub / Microsoft","codigo","https://github.com/features/copilot"]];
+const IA = { tab:"usos", f:"todos", setor:"", ferr:"", q:"" };
+
+async function iaLoad(){
+  const q=t=>sb.from(t).select("*").then(({data,error})=>error?null:data||[]);
+  const [f,u,l]=await Promise.all([q("ia_ferramentas"),q("ia_usos"),q("ia_levantamentos")]);
+  if(f) S.iaF=f; if(u) S.iaU=u; if(l) S.iaLev=l;
+}
+const iaFerr = id => S.iaF.find(f=>f.id===id);
+const iaUser = login => login ? S.users.find(u=>norm(u.login)===norm(login)) : null;
+const iaSetorDe = u => u.setor || (iaUser(u.usuario_login)||{}).setor || "";
+function iaSetores(){
+  const s=new Set(); S.users.forEach(u=>{ if((u.setor||"").trim()) s.add(u.setor.trim()); }); S.iaU.forEach(u=>{ const x=iaSetorDe(u); if(x) s.add(x); }); S.iaLev.forEach(l=>s.add(l.setor));
+  return [...s].sort((a,b)=>a.localeCompare(b,"pt-BR"));
+}
+// risco de um uso: 0 baixo, 1 médio, 2 alto, com os motivos
+function iaRisco(u){
+  const f=iaFerr(u.ferramenta_id)||{}, m2=[], m1=[];
+  const nivel=Math.max(0,...(u.dados||[]).map(d=>(IA_DADOS[d]||["",0])[1])), perm=(IA_DP[f.dados_permitidos]||["",1])[1];
+  if(f.status==="proibida") m2.push("ferramenta proibida");
+  if((u.dados||[]).length && nivel>perm) m2.push("dados acima do permitido para a ferramenta");
+  if(u.conta!=="corporativa" && nivel>=3) m2.push("dados sensíveis em conta "+(u.conta==="pessoal"?"pessoal":"não identificada"));
+  if(f.status==="avaliacao") m1.push("ferramenta em avaliação");
+  if(f.status==="restrita") m1.push("uso restrito: confirme a autorização");
+  if(u.conta==="pessoal" && nivel<3) m1.push("conta pessoal");
+  if(u.conta==="desconhecida" && nivel<3) m1.push("conta não identificada");
+  if(f.treina_dados!=="nao" && nivel>=2 && !m2.length) m1.push(f.treina_dados==="sim"?"fornecedor usa os dados para treinar":"uso dos dados para treino não verificado");
+  if(!(u.dados||[]).length) m1.push("dados usados não informados");
+  return m2.length?{n:2,m:[...m2,...m1]}:m1.length?{n:1,m:m1}:{n:0,m:[]};
+}
+const iaPillSt = s => { const [l,c]=IA_ST[s]||[s,"st-desc"]; return `<span class="pill ${c}">${esc(l)}</span>`; };
+const iaPillR = r => `<span class="pill ${IA_RISCO[r.n][1]}">${IA_RISCO[r.n][0]}</span>`;
+const iaBRL = v => v==null||v===""?"":Number(v).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
+const iaAltos = () => S.iaU.filter(u=>iaRisco(u).n===2);
+function iaUsosFiltrados(){
+  const q=norm(IA.q);
+  return S.iaU.filter(u=>{ const r=iaRisco(u), f=iaFerr(u.ferramenta_id)||{};
+    if(IA.f==="alto"&&r.n!==2) return false; if(IA.f==="medio"&&r.n!==1) return false;
+    if(IA.f==="pessoal"&&u.conta==="corporativa") return false; if(IA.f==="naoaprov"&&f.status==="aprovada") return false;
+    if(IA.setor&&iaSetorDe(u)!==IA.setor) return false; if(IA.ferr&&String(u.ferramenta_id)!==IA.ferr) return false;
+    if(q&&![f.nome,iaSetorDe(u),u.usuario_login,(iaUser(u.usuario_login)||{}).nome,u.finalidade,u.obs].some(v=>norm(v).includes(q))) return false;
+    return true;
+  }).sort((a,b)=>iaRisco(b).n-iaRisco(a).n||iaSetorDe(a).localeCompare(iaSetorDe(b),"pt-BR")||String((iaFerr(a.ferramenta_id)||{}).nome).localeCompare(String((iaFerr(b.ferramenta_id)||{}).nome),"pt-BR"));
+}
+function iaLinhaUso(u){
+  const f=iaFerr(u.ferramenta_id)||{}, r=iaRisco(u), us=iaUser(u.usuario_login), w=S.canWrite;
+  return `<tr><td><b>${esc(f.nome||"—")}</b><div style="margin-top:4px">${iaPillSt(f.status)}</div></td>
+    <td><b>${esc(iaSetorDe(u)||"—")}</b><div class="muted" style="font-size:13px">${u.usuario_login?esc(us&&us.nome?`${us.nome} (${u.usuario_login})`:u.usuario_login):"Setor todo / vários"}</div></td>
+    <td>${esc(u.finalidade||"—")}${u.desde?`<div class="muted" style="font-size:13px">desde ${esc(fDia(u.desde))}</div>`:""}</td>
+    <td>${(u.dados||[]).length?`<div class="chips">${u.dados.map(d=>`<span class="chip">${esc((IA_DADOS[d]||[d])[0])}</span>`).join("")}</div>`:`<span class="muted">Não informado</span>`}</td>
+    <td>${esc(IA_CONTA[u.conta]||u.conta)}<div class="muted" style="font-size:13px">${esc(IA_FREQ[u.frequencia]||"")}</div></td>
+    <td>${iaPillR(r)}${r.m.length?`<div class="muted" style="font-size:12.5px;margin-top:4px;max-width:220px">${esc(r.m.join("; "))}</div>`:""}</td>
+    <td>${w?`<div class="rowacts"><button class="ib" data-act="iauso" data-id="${u.id}" title="Editar uso" aria-label="Editar uso">${ICON("edit")}</button><button class="ib del" data-act="iausodel" data-id="${u.id}" title="Excluir uso" aria-label="Excluir uso">${ICON("trash")}</button></div>`:""}</td></tr>`;
+}
+function iaUpdate(){ const tb=document.getElementById("iatb"); if(!tb) return; const L=iaUsosFiltrados();
+  tb.innerHTML=L.map(iaLinhaUso).join("")||`<tr><td colspan="7" class="muted" style="text-align:center;padding:28px">${S.iaU.length?"Nenhum uso neste filtro.":"Nenhum uso registrado ainda. Use “Registrar uso”."}</td></tr>`;
+  const c=document.getElementById("iacount"); if(c) c.textContent=`${L.length} de ${S.iaU.length}`; }
+
+function iaHTML(){
+  const w=S.canWrite, F=S.iaF, U=S.iaU, setores=iaSetores(), lev=new Set(S.iaLev.map(l=>l.setor));
+  const usados=new Set(U.map(iaSetorDe).filter(Boolean)), feitos=setores.filter(s=>lev.has(s)||usados.has(s)).length;
+  const pessoas=new Set(U.map(u=>norm(u.usuario_login)).filter(Boolean)).size, altos=iaAltos().length;
+  const custo=F.reduce((s,f)=>s+(Number(f.custo_mensal)||0),0);
+  const acoes=`<div class="actions"><button class="btn" data-act="iaexp">${ICON("down")}Exportar Excel</button>${w?`<button class="btn" data-act="iaferr" data-id="">${ICON("plus")}Nova ferramenta</button><button class="btn primary" data-act="iauso" data-id="" ${F.length?"":"disabled"}>${ICON("plus")}Registrar uso</button>`:""}</div>`;
+  const head=`<div class="head"><div><h1>Inventário de IAs</h1><div class="sub">Quais ferramentas de IA cada setor e colaborador usa, com que dados e em que conta.</div></div>${acoes}</div>`;
+  if(!F.length) return head+`<section class="card panel"><h2>Como começar</h2><ol style="margin:0;padding-left:20px;line-height:1.7">
+      <li><b>Cadastre as ferramentas</b> que a empresa usa ou quer controlar (ChatGPT, Gemini, Copilot…). Para cada uma, defina o status (aprovada, em avaliação, restrita ou proibida) e até que tipo de dado pode ser usado nela.</li>
+      <li><b>Registre os usos</b> por setor ou por colaborador: finalidade, tipo de dado, frequência e se a conta é corporativa ou pessoal.</li>
+      <li>O sistema calcula o <b>risco</b> de cada uso, por exemplo dados pessoais de clientes numa conta pessoal, e mostra o <b>progresso por setor</b>.</li></ol>
+      ${w?`<div class="foot" style="justify-content:flex-start;margin-top:16px"><button class="btn primary" data-act="iacat">${ICON("plus")}Começar com as ferramentas mais comuns</button><button class="btn" data-act="iaferr" data-id="">Cadastrar uma ferramenta</button></div>
+      <p class="muted" style="margin:10px 0 0;font-size:14px">As mais comuns entram como “em avaliação”, com uso só de dados públicos. Depois você ajusta a política de cada uma.</p>`:""}</section>`;
+  const tile=(n,l,mini,act,v)=>`<button class="card tile" data-act="${act}" data-v="${v}"><span class="ti">${l}</span><span class="big">${n}</span><span class="mini">${mini}</span></button>`;
+  const tab=(k,l)=>`<button class="btn sm ${IA.tab===k?"primary":""}" data-act="iatab" data-v="${k}">${l}</button>`;
+  let corpo="";
+  if(IA.tab==="usos"){
+    const chip=(f,l,n)=>`<button class="btn sm ${IA.f===f?"primary":""}" data-act="iaf" data-v="${f}">${l}${n!=null?` (${n})`:""}</button>`;
+    const sel=`border:1px solid var(--border);border-radius:10px;padding:8px 10px;background:var(--surface);color:var(--ink);font:inherit`;
+    corpo=`<section class="card panel">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
+        ${chip("todos","Todos",U.length)}${chip("alto","Risco alto",altos)}${chip("medio","Risco médio",U.filter(u=>iaRisco(u).n===1).length)}${chip("pessoal","Conta pessoal ou não identificada",U.filter(u=>u.conta!=="corporativa").length)}${chip("naoaprov","Ferramenta não aprovada",U.filter(u=>(iaFerr(u.ferramenta_id)||{}).status!=="aprovada").length)}
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px">
+        <select id="iasetor" aria-label="Filtrar por setor" style="${sel}"><option value="">Todos os setores</option>${setores.map(s=>`<option ${IA.setor===s?"selected":""}>${esc(s)}</option>`).join("")}</select>
+        <select id="iaferrsel" aria-label="Filtrar por ferramenta" style="${sel}"><option value="">Todas as ferramentas</option>${[...F].sort((a,b)=>a.nome.localeCompare(b.nome,"pt-BR")).map(f=>`<option value="${f.id}" ${IA.ferr===String(f.id)?"selected":""}>${esc(f.nome)}</option>`).join("")}</select>
+        <span class="muted" id="iacount" style="font-size:14px"></span>
+        <input id="iaq" type="search" placeholder="Buscar setor, colaborador, finalidade…" value="${esc(IA.q)}" style="margin-left:auto;min-width:240px;padding:9px 12px;border:1px solid var(--border);border-radius:10px;background:var(--surface);color:var(--ink);font:inherit">
+      </div>
+      <div class="tablewrap"><table><thead><tr><th>Ferramenta</th><th>Setor / colaborador</th><th>Finalidade</th><th>Dados usados</th><th>Conta</th><th>Risco</th><th class="th-r">${w?"Ações":""}</th></tr></thead><tbody id="iatb"></tbody></table></div>
+    </section>`;
+  } else if(IA.tab==="ferramentas"){
+    const ord={proibida:0,avaliacao:1,restrita:2,aprovada:3};
+    corpo=`<section class="card panel"><div class="tablewrap"><table><thead><tr><th>Ferramenta</th><th>Status</th><th>Dados permitidos</th><th>Treino com os dados</th><th>Plano / licenças</th><th>Custo mensal</th><th>Em uso</th><th class="th-r">${w?"Ações":""}</th></tr></thead><tbody>
+      ${[...F].sort((a,b)=>ord[a.status]-ord[b.status]||a.nome.localeCompare(b.nome,"pt-BR")).map(f=>{ const us=U.filter(u=>u.ferramenta_id===f.id), st=new Set(us.map(iaSetorDe).filter(Boolean)), al=us.filter(u=>iaRisco(u).n===2).length;
+        const ren=f.renovacao?`renova em ${fDia(f.renovacao)}`:"";
+        return `<tr><td><b>${esc(f.nome)}</b>${f.url&&/^https?:\/\//i.test(f.url)?` <a href="${esc(f.url)}" target="_blank" rel="noopener noreferrer" class="muted" style="font-size:13px;text-decoration:none" title="Abrir ${esc(f.nome)}">↗</a>`:""}<div class="muted" style="font-size:13px">${esc([f.fornecedor,IA_CAT[f.categoria]].filter(Boolean).join(" · "))}</div></td>
+          <td>${iaPillSt(f.status)}</td><td>${esc((IA_DP[f.dados_permitidos]||[f.dados_permitidos])[0])}</td><td>${esc(IA_TREINA[f.treina_dados]||"")}</td>
+          <td>${esc(f.plano||"—")}${f.licencas!=null?`<div class="muted" style="font-size:13px">${f.licencas} licença${f.licencas===1?"":"s"}</div>`:""}</td>
+          <td>${esc(iaBRL(f.custo_mensal)||"—")}${ren?`<div class="muted" style="font-size:13px">${esc(ren)}</div>`:""}</td>
+          <td>${us.length?`<button class="linkbtn" style="padding:0;text-align:left" data-act="iaverferr" data-id="${f.id}">${st.size} setor${st.size===1?"":"es"} · ${us.length} registro${us.length===1?"":"s"}</button>${al?`<div><span class="pill st-bad" style="margin-top:4px">${al} de risco alto</span></div>`:""}`:`<span class="muted">Nenhum uso</span>`}</td>
+          <td>${w?`<div class="rowacts"><button class="ib" data-act="iaferr" data-id="${f.id}" title="Editar ferramenta" aria-label="Editar ferramenta">${ICON("edit")}</button></div>`:""}</td></tr>`; }).join("")}
+    </tbody></table></div></section>`;
+  } else {
+    corpo=`<section class="card panel"><p class="muted" style="margin:0 0 12px;font-size:14px">Um setor conta como levantado quando tem algum uso registrado ou quando você marca que ele foi levantado (por exemplo, quando não usa nenhuma IA).</p>
+      <div class="tablewrap"><table><thead><tr><th>Setor</th><th>Colaboradores</th><th>Ferramentas usadas</th><th>Situação</th><th class="th-r">${w?"Ações":""}</th></tr></thead><tbody>
+      ${setores.map(s=>{ const us=U.filter(u=>iaSetorDe(u)===s), l=S.iaLev.find(x=>x.setor===s), nCol=S.users.filter(u=>(u.setor||"").trim()===s).length;
+        const fs=[...new Map(us.map(u=>[u.ferramenta_id,u])).keys()].map(id=>{ const f=iaFerr(id)||{}, r=Math.max(...us.filter(u=>u.ferramenta_id===id).map(u=>iaRisco(u).n)); return `<span class="pill ${IA_RISCO[r][1]}" style="font-size:12.5px;padding:2px 9px" title="Risco ${IA_RISCO[r][0].toLowerCase()}">${esc(f.nome||"?")}</span>`; });
+        const sit=us.length?`<span class="pill st-ok">Levantado</span>`:l?`<span class="pill st-ok">Levantado${l.sem_uso?" · não usa IA":""}</span>`:`<span class="pill st-man">Pendente</span>`;
+        return `<tr><td><b>${esc(s)}</b>${l&&l.obs?`<div class="muted" style="font-size:13px">${esc(l.obs)}</div>`:""}</td><td>${nCol||"—"}</td><td>${fs.length?`<div class="chips">${fs.join("")}</div>`:`<span class="muted">—</span>`}</td><td>${sit}${l?`<div class="muted" style="font-size:12.5px;margin-top:4px">${esc(fData(l.atualizado_em))}</div>`:""}</td>
+          <td>${w?`<div class="rowacts"><button class="btn sm" data-act="iauso" data-id="" data-setor="${esc(s)}">${ICON("plus")}Uso</button>${l?`<button class="btn sm ghost" data-act="ialevdel" data-setor="${esc(s)}">Desmarcar</button>`:us.length?"":`<button class="btn sm" data-act="ialev" data-setor="${esc(s)}">${ICON("check")}Levantado</button>`}</div>`:""}</td></tr>`; }).join("")}
+      </tbody></table></div></section>`;
+  }
+  return head+`<div class="tiles">
+      ${tile(`${feitos}/${setores.length}`,"Setores levantados",feitos<setores.length?`${setores.length-feitos} pendente${setores.length-feitos===1?"":"s"}`:"todos levantados","iatab","setores")}
+      ${tile(F.length,"Ferramentas",`${F.filter(f=>f.status==="aprovada").length} aprovada${F.filter(f=>f.status==="aprovada").length===1?"":"s"} · ${F.filter(f=>f.status==="proibida").length} proibida${F.filter(f=>f.status==="proibida").length===1?"":"s"}`,"iatab","ferramentas")}
+      ${tile(pessoas,"Colaboradores identificados",`${U.length} registro${U.length===1?"":"s"} de uso`,"iatab","usos")}
+      ${tile(altos,"Usos de risco alto",altos?"precisam de ação":"nenhum no momento","iarisco","alto")}
+      ${tile(`<span style="font-size:.78em">${esc(custo.toLocaleString("pt-BR",{style:"currency",currency:"BRL",maximumFractionDigits:custo%1?2:0}))}</span>`,"Custo mensal","assinaturas cadastradas","iatab","ferramentas")}
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">${tab("usos","Usos")}${tab("ferramentas","Ferramentas")}${tab("setores","Por setor")}</div>${corpo}`;
+}
+function iaRender(){ const ae=document.activeElement; if(ae&&ae.id==="iaq"){ iaUpdate(); return; } const y=window.scrollY; document.getElementById("main").innerHTML=iaHTML(); iaUpdate(); window.scrollTo(0,y); }
+
+function iaFerrForm(id){
+  const f=id?iaFerr(+id):{status:"avaliacao",categoria:"assistente",dados_permitidos:"publicos",treina_dados:"desconhecido"}; if(!f) return;
+  const op=(o,v)=>Object.entries(o).map(([k,l])=>`<option value="${k}" ${v===k?"selected":""}>${esc(Array.isArray(l)?l[0]:l)}</option>`).join("");
+  const n=id?S.iaU.filter(u=>u.ferramenta_id===+id).length:0;
+  openModal(`<h2>${id?`Editar ${esc(f.nome)}`:"Nova ferramenta de IA"}</h2><form class="f" id="iaFerrForm" data-id="${id||""}"><fieldset>
+    <label class="fld"><span>Nome <i>*</i></span><input name="nome" required maxlength="80" value="${esc(f.nome||"")}" placeholder="Ex.: ChatGPT"></label>
+    <label class="fld"><span>Fornecedor</span><input name="fornecedor" maxlength="80" value="${esc(f.fornecedor||"")}" placeholder="Ex.: OpenAI"></label>
+    <label class="fld"><span>Categoria</span><select name="categoria">${op(IA_CAT,f.categoria)}</select></label>
+    <label class="fld"><span>Endereço</span><input name="url" type="url" maxlength="200" value="${esc(f.url||"")}" placeholder="https://"></label>
+    <label class="fld"><span>Status na empresa</span><select name="status">${op(IA_ST,f.status)}</select></label>
+    <label class="fld"><span>Dados que podem ser usados</span><select name="dados_permitidos">${op(IA_DP,f.dados_permitidos)}</select></label>
+    <label class="fld"><span>Fornecedor usa os dados para treinar?</span><select name="treina_dados">${op(IA_TREINA,f.treina_dados)}</select></label>
+    <label class="fld"><span>Plano</span><input name="plano" maxlength="60" value="${esc(f.plano||"")}" placeholder="Ex.: gratuito, Plus, Business"></label>
+    <label class="fld"><span>Licenças contratadas</span><input name="licencas" type="number" min="0" step="1" value="${f.licencas??""}"></label>
+    <label class="fld"><span>Custo mensal (R$)</span><input name="custo_mensal" type="number" min="0" step="0.01" value="${f.custo_mensal??""}"></label>
+    <label class="fld"><span>Renovação</span><input name="renovacao" type="date" value="${esc(f.renovacao||"")}"></label>
+    <label class="fld"><span>Responsável</span><input name="responsavel" maxlength="100" value="${esc(f.responsavel||"")}"></label>
+    <label class="fld wide"><span>Observações</span><textarea name="obs" maxlength="600" placeholder="Ex.: liberado só com conta corporativa; desativar histórico de conversas">${esc(f.obs||"")}</textarea></label>
+  </fieldset><div class="foot">${id?`<button type="button" class="btn ghost del" data-act="iaferrdel" data-id="${id}">${ICON("trash")}Excluir${n?` (e ${n} uso${n===1?"":"s"})`:""}</button>`:""}<button type="button" class="btn ghost" data-act="close">Cancelar</button><button class="btn primary" id="iaFBtn">Salvar</button></div></form>`,"md");
+}
+async function iaFerrSubmit(f){
+  const fd=new FormData(f), g=k=>String(fd.get(k)||"").trim(), num=k=>g(k)===""?null:Number(g(k));
+  const row={nome:g("nome"),fornecedor:g("fornecedor"),categoria:g("categoria"),url:g("url"),status:g("status"),dados_permitidos:g("dados_permitidos"),treina_dados:g("treina_dados"),
+    plano:g("plano"),licencas:num("licencas"),custo_mensal:num("custo_mensal"),renovacao:g("renovacao")||null,responsavel:g("responsavel"),obs:g("obs")};
+  if(row.nome.length<2){ toast("Informe o nome da ferramenta."); return; }
+  const b=document.getElementById("iaFBtn"); b.disabled=true;
+  const {error}=f.dataset.id?await sb.from("ia_ferramentas").update(row).eq("id",+f.dataset.id):await sb.from("ia_ferramentas").insert(row);
+  if(error){ b.disabled=false; if(error.code==="23505") toast("Já existe uma ferramenta com esse nome."); else writeErr(error); return; }
+  closeModal(); await iaLoad(); iaRender(); renderMenu(); toast("Ferramenta salva.");
+}
+function iaUsoForm(id, setor){
+  const u=id?S.iaU.find(x=>x.id===+id):{frequencia:"semanal",conta:"pessoal",dados:[],setor:setor||""}; if(!u) return;
+  const seg=(nome,o,v)=>`<div class="seg" role="radiogroup">${Object.entries(o).map(([k,l])=>`<label><input type="radio" name="${nome}" value="${k}" ${v===k?"checked":""}>${esc(l)}</label>`).join("")}</div>`;
+  openModal(`<h2>${id?"Editar uso de IA":"Registrar uso de IA"}</h2><form class="f" id="iaUsoForm" data-id="${id||""}">
+    <datalist id="dl-ia-users">${S.users.map(x=>`<option value="${esc(x.login)}">${esc([x.nome,x.setor].filter(Boolean).join(" · "))}</option>`).join("")}</datalist>
+    <datalist id="dl-ia-setores">${iaSetores().map(s=>`<option value="${esc(s)}">`).join("")}</datalist>
+    <fieldset>
+    <label class="fld"><span>Ferramenta <i>*</i></span><select name="ferramenta_id" required><option value="">Escolha…</option>${[...S.iaF].sort((a,b)=>a.nome.localeCompare(b.nome,"pt-BR")).map(f=>`<option value="${f.id}" ${u.ferramenta_id===f.id?"selected":""}>${esc(f.nome)} · ${esc(IA_ST[f.status][0].toLowerCase())}</option>`).join("")}</select></label>
+    <label class="fld"><span>Colaborador (login)</span><input name="usuario_login" id="ia_login" list="dl-ia-users" autocomplete="off" value="${esc(u.usuario_login||"")}" placeholder="Vazio = o setor todo"></label>
+    <label class="fld"><span>Setor <i>*</i></span><input name="setor" id="ia_setor" list="dl-ia-setores" maxlength="60" value="${esc(u.setor||"")}"></label>
+    <label class="fld"><span>Usa desde</span><input name="desde" type="date" value="${esc(u.desde||"")}"></label>
+    <label class="fld wide"><span>Finalidade</span><input name="finalidade" maxlength="200" value="${esc(u.finalidade||"")}" placeholder="Ex.: redigir e-mails para clientes, resumir contratos, gerar imagens para posts"></label>
+    <div class="fld wide"><span>Conta usada</span>${seg("conta",IA_CONTA,u.conta)}</div>
+    <div class="fld wide"><span>Frequência</span>${seg("frequencia",IA_FREQ,u.frequencia)}</div>
+    <div class="fld wide"><span>Que dados coloca na IA</span><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px 14px">${Object.entries(IA_DADOS).map(([k,[l]])=>`<label class="check"><input type="checkbox" name="dados" value="${k}" ${(u.dados||[]).includes(k)?"checked":""}><span>${esc(l)}</span></label>`).join("")}</div></div>
+    <label class="fld wide"><span>Observações</span><textarea name="obs" maxlength="600">${esc(u.obs||"")}</textarea></label>
+    </fieldset><div class="foot"><button type="button" class="btn ghost" data-act="close">Cancelar</button><button class="btn primary" id="iaUBtn">Salvar</button></div></form>`,"md");
+}
+async function iaUsoSubmit(f){
+  const fd=new FormData(f), g=k=>String(fd.get(k)||"").trim();
+  const row={ferramenta_id:+g("ferramenta_id")||null,usuario_login:g("usuario_login").toLowerCase(),setor:g("setor"),desde:g("desde")||null,finalidade:g("finalidade"),
+    conta:g("conta")||"pessoal",frequencia:g("frequencia")||"semanal",dados:fd.getAll("dados"),obs:g("obs")};
+  if(!row.ferramenta_id){ toast("Escolha a ferramenta."); return; }
+  if(!row.setor){ const us=iaUser(row.usuario_login); if(us&&us.setor) row.setor=us.setor.trim(); }
+  if(!row.setor){ toast("Informe o setor."); return; }
+  const b=document.getElementById("iaUBtn"); b.disabled=true;
+  const {error}=f.dataset.id?await sb.from("ia_usos").update(row).eq("id",+f.dataset.id):await sb.from("ia_usos").insert(row);
+  if(error){ b.disabled=false; writeErr(error); return; }
+  closeModal(); await iaLoad(); iaRender(); renderMenu(); toast("Uso registrado.");
+}
+async function iaCatalogo(){
+  const tem=new Set(S.iaF.map(f=>norm(f.nome)));
+  const rows=IA_CATALOGO.filter(([n])=>!tem.has(norm(n))).map(([nome,fornecedor,categoria,url])=>({nome,fornecedor,categoria,url,status:"avaliacao",dados_permitidos:"publicos",treina_dados:"desconhecido"}));
+  if(!rows.length){ toast("As ferramentas mais comuns já estão cadastradas."); return; }
+  const {error}=await sb.from("ia_ferramentas").insert(rows); if(error){ writeErr(error); return; }
+  await iaLoad(); IA.tab="ferramentas"; iaRender(); renderMenu(); toast(`${rows.length} ferramentas cadastradas como “em avaliação”. Ajuste a política de cada uma.`);
+}
+function iaConfirma(titulo, texto, act, attrs){
+  openModal(`<h2>${titulo}</h2><div class="msg"><p>${texto}</p></div><div class="foot"><button class="btn ghost" data-act="close">Voltar</button><button class="btn danger" data-act="${act}" ${attrs}>${ICON("trash")}Excluir</button></div>`,"sm");
+}
+async function iaExcluir(tab, col, val, msg){
+  const {error}=await sb.from(tab).delete().eq(col,val); if(error){ writeErr(error); return; }
+  closeModal(); await iaLoad(); iaRender(); renderMenu(); toast(msg);
+}
+async function iaLevantado(setor){
+  openModal(`<h2>Marcar ${esc(setor)} como levantado</h2><form class="f" id="iaLevForm" data-setor="${esc(setor)}">
+    <label class="check wide"><input type="checkbox" name="sem_uso" checked><span>O setor <b>não usa</b> nenhuma ferramenta de IA</span></label>
+    <label class="fld wide"><span>Observação</span><input name="obs" maxlength="200" placeholder="Ex.: confirmado com a gestora em reunião"></label>
+    <div class="foot"><button type="button" class="btn ghost" data-act="close">Cancelar</button><button class="btn primary">${ICON("check")}Marcar</button></div></form>`,"sm");
+}
+async function iaLevSubmit(f){
+  const fd=new FormData(f);
+  const {error}=await sb.from("ia_levantamentos").upsert({setor:f.dataset.setor,sem_uso:fd.get("sem_uso")==="on",obs:String(fd.get("obs")||"").trim()});
+  if(error){ writeErr(error); return; }
+  closeModal(); await iaLoad(); iaRender(); toast(`${f.dataset.setor} marcado como levantado.`);
+}
+function iaExport(){
+  if(!window.XLSX){ toast("A biblioteca de Excel não carregou. Recarregue a página."); return; }
+  const fer=S.iaF.map(f=>({"Ferramenta":f.nome,"Fornecedor":f.fornecedor,"Categoria":IA_CAT[f.categoria]||f.categoria,"Endereço":f.url,"Status":IA_ST[f.status]?.[0]||f.status,
+    "Dados permitidos":IA_DP[f.dados_permitidos]?.[0]||"","Treino com os dados":IA_TREINA[f.treina_dados]||"","Plano":f.plano,"Licenças":f.licencas??"","Custo mensal (R$)":f.custo_mensal??"",
+    "Renovação":fDia(f.renovacao),"Responsável":f.responsavel,"Setores usando":new Set(S.iaU.filter(u=>u.ferramenta_id===f.id).map(iaSetorDe)).size,"Observações":f.obs,"Atualizado em":fDH(f.atualizado_em),"Atualizado por":f.atualizado_por}));
+  const uso=[...S.iaU].sort((a,b)=>iaRisco(b).n-iaRisco(a).n||iaSetorDe(a).localeCompare(iaSetorDe(b),"pt-BR")).map(u=>{ const f=iaFerr(u.ferramenta_id)||{}, r=iaRisco(u), us=iaUser(u.usuario_login)||{};
+    return {"Ferramenta":f.nome,"Status da ferramenta":IA_ST[f.status]?.[0]||"","Setor":iaSetorDe(u),"Login":u.usuario_login,"Colaborador":us.nome||"","Finalidade":u.finalidade,
+      "Dados usados":(u.dados||[]).map(d=>IA_DADOS[d]?.[0]||d).join(", "),"Conta":IA_CONTA[u.conta]||u.conta,"Frequência":IA_FREQ[u.frequencia]||"","Usa desde":fDia(u.desde),
+      "Risco":IA_RISCO[r.n][0],"Motivos":r.m.join("; "),"Observações":u.obs,"Atualizado em":fDH(u.atualizado_em),"Atualizado por":u.atualizado_por}; });
+  const set=iaSetores().map(s=>{ const us=S.iaU.filter(u=>iaSetorDe(u)===s), l=S.iaLev.find(x=>x.setor===s);
+    return {"Setor":s,"Situação":us.length||l?"Levantado":"Pendente","Não usa IA":l&&l.sem_uso&&!us.length?"Sim":"","Ferramentas":[...new Set(us.map(u=>(iaFerr(u.ferramenta_id)||{}).nome))].join(", "),"Usos de risco alto":us.filter(u=>iaRisco(u).n===2).length,"Observação":l?l.obs:""}; });
+  const wb=XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(uso.length?uso:[{"Ferramenta":""}]),"Usos");
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(fer.length?fer:[{"Ferramenta":""}]),"Ferramentas");
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(set.length?set:[{"Setor":""}]),"Setores");
+  saveFile(`inventario_ia_${new Date().toISOString().slice(0,10)}.xlsx`,new Blob([XLSX.write(wb,{bookType:"xlsx",type:"array"})])).then(ok=>{ if(ok) toast("Inventário de IAs exportado."); });
+}
+function iaClick(a, el){
+  const id=el.dataset.id;
+  const H={
+    iatab:()=>{ IA.tab=el.dataset.v; iaRender(); },
+    iaf:()=>{ IA.f=el.dataset.v; iaUpdate(); document.querySelectorAll('[data-act="iaf"]').forEach(b=>b.classList.toggle("primary",b.dataset.v===IA.f)); },
+    iarisco:()=>{ IA.tab="usos"; IA.f=el.dataset.v; IA.setor=""; IA.ferr=""; IA.q=""; iaRender(); },
+    iaverferr:()=>{ IA.tab="usos"; IA.f="todos"; IA.ferr=String(id); IA.setor=""; IA.q=""; iaRender(); },
+    iacat:()=>iaCatalogo(),
+    iaferr:()=>iaFerrForm(id||null),
+    iauso:()=>iaUsoForm(id||null, el.dataset.setor),
+    iaexp:()=>iaExport(),
+    iaferrdel:()=>{ const f=iaFerr(+id), n=S.iaU.filter(u=>u.ferramenta_id===+id).length; iaConfirma(`Excluir ${esc(f?f.nome:"ferramenta")}?`, n?`Os <b>${n} registro${n===1?"":"s"} de uso</b> desta ferramenta também serão excluídos. Se ela só deixou de ser permitida, prefira mudar o status para <b>Proibida</b>.`:"A ferramenta será excluída do inventário.","iaferrdelok",`data-id="${id}"`); },
+    iaferrdelok:()=>iaExcluir("ia_ferramentas","id",+id,"Ferramenta excluída."),
+    iausodel:()=>{ const u=S.iaU.find(x=>x.id===+id), f=u&&iaFerr(u.ferramenta_id); iaConfirma("Excluir este uso?",`${esc(f?f.nome:"")} · ${esc(u?(u.usuario_login||iaSetorDe(u)):"")}`,"iausodelok",`data-id="${id}"`); },
+    iausodelok:()=>iaExcluir("ia_usos","id",+id,"Uso excluído."),
+    ialev:()=>iaLevantado(el.dataset.setor),
+    ialevdel:()=>iaExcluir("ia_levantamentos","setor",el.dataset.setor,"Marcação removida."),
+  };
+  if(!H[a]) return false; H[a](); return true;
+}
+function iaSubmit(f){
+  const H={iaFerrForm:iaFerrSubmit,iaUsoForm:iaUsoSubmit,iaLevForm:iaLevSubmit};
+  if(!H[f.id]) return false; H[f.id](f); return true;
+}
+function iaInput(t){
+  if(t.id==="iaq"){ IA.q=t.value; iaUpdate(); return true; }
+  if(t.id==="ia_login"){ const u=iaUser(t.value), s=document.getElementById("ia_setor"); if(u&&u.setor&&s&&!s.value) s.value=u.setor.trim(); return true; }
+  return false;
+}
+function iaChange(t){
+  if(t.id==="iasetor"){ IA.setor=t.value; iaUpdate(); return true; }
+  if(t.id==="iaferrsel"){ IA.ferr=t.value; iaUpdate(); return true; }
+  return false;
+}
+
 // ---------- link direto (QR Code da etiqueta) ----------
 // Endereço público do app (links de assinatura, QR Code das etiquetas, e-mails de login).
 // No navegador usa o próprio endereço aberto (funciona antes e depois do domínio próprio);
@@ -3831,6 +4109,7 @@ document.addEventListener("click", e=>{
   if(onbClick(a,el,id)) return;
   if(infraClick(a,el)) return;
   if(domClick(a,el)) return;
+  if(iaClick(a,el)) return;
   if(a==="view") return viewItem(id);
   if(a==="edit") return editItem(id);
   if(a==="new") return editItem(null,S.view);
@@ -3882,6 +4161,7 @@ document.addEventListener("submit", e=>{
   e.preventDefault();
   if(onbSubmit(e.target)) return;
   if(infraSubmit(e.target)) return;
+  if(iaSubmit(e.target)) return;
   if(e.target.id==="domVincForm") return domVincular(e.target);
   if(e.target.id==="itemForm") submitItem(e.target);
   if(e.target.id==="userForm") submitUser(e.target);
@@ -3897,6 +4177,7 @@ document.addEventListener("input", e=>{
   if(e.target.id==="q"){ S.q=e.target.value; updateTable(); }
   if(e.target.id==="uq"){ S.uq=e.target.value; updateUsers(); }
   if(e.target.id==="domq"){ DOM.q=e.target.value; domUpdate(); }
+  if(iaInput(e.target)) return;
   if(e.target.id==="tq"){ TF.q=e.target.value; updateTermos(); }
   if(e.target.classList && (e.target.classList.contains("impcod")||e.target.classList.contains("implog"))) impCampo(e.target);
   if(e.target.id==="t_login"){ const u=S.users.find(u=>norm(u.login)===norm(e.target.value)); if(u){ const n=document.getElementById("t_nome"), m=document.getElementById("t_email"); if(n&&u.nome) n.value=u.nome; if(m&&u.email) m.value=u.email; } }
@@ -3906,6 +4187,7 @@ document.addEventListener("change", e=>{
   if(onbChange(e.target)) return;
   if(e.target.id==="fStatus"){ S.fStatus=e.target.value; updateTable(); }
   if(e.target.id==="fSetor"){ S.fSetor=e.target.value; updateTable(); }
+  if(iaChange(e.target)) return;
   if(e.target.id && e.target.id.startsWith("e_")) etqInput(e.target);
   if(e.target.classList && e.target.classList.contains("esel")){ const id=e.target.value; e.target.checked?L.sel.add(id):L.sel.delete(id); updateEtq(true); }
   if(e.target.id==="invCat"){ INVCAT=e.target.value; updateInv(); }
@@ -3916,7 +4198,7 @@ document.addEventListener("change", e=>{
 });
 document.addEventListener("keydown", e=>{ if(e.key==="Escape" && document.querySelector(".overlay")) closeModal(); });
 
-try{ const v=localStorage.getItem("ga-view"); if(v && (["dashboard","usuarios","etiquetas","inventario","termos","onboarding","aprovacoes","estoque","infra","racks","sistemas"].includes(v)||TYPES[v])) S.view=v; }catch(e){}
+try{ const v=localStorage.getItem("ga-view"); if(v && (["dashboard","usuarios","etiquetas","inventario","termos","onboarding","aprovacoes","estoque","infra","racks","sistemas","dominio","ia"].includes(v)||TYPES[v])) S.view=v; }catch(e){}
 if (!S.view || S.view==="") S.view="dashboard";
 render();
 initCaps();

@@ -1,5 +1,14 @@
 # Changelog
 
+## [2.15.0] — 2026-12-15
+### Adicionado
+- **Inventário de IAs** (Ferramentas → IAs): cadastro das ferramentas de IA usadas na empresa e de quem usa cada uma.
+  - **Ferramentas**: fornecedor, categoria, status na empresa (aprovada, em avaliação, uso restrito, proibida), até que tipo de dado pode ser usado, se o fornecedor usa os dados para treinar, plano, licenças, custo mensal e renovação. Botão para começar com as ferramentas mais comuns (ChatGPT, Gemini, Copilot, Claude…), todas “em avaliação”.
+  - **Usos**: por setor ou colaborador, com finalidade, dados colocados na IA, conta (corporativa ou pessoal) e frequência.
+  - **Risco** calculado para cada uso (alto, médio, baixo), com o motivo: ferramenta proibida, dados acima do permitido, dados sensíveis em conta pessoal, ferramenta em avaliação, entre outros. O menu mostra quantos usos têm risco alto.
+  - **Por setor**: progresso do levantamento; setor sem IA pode ser marcado como levantado.
+  - Exportação para Excel (usos, ferramentas e setores).
+
 ## [2.14.0] — 2026-11-30
 ### Adicionado
 - **Regime de contratação no termo de responsabilidade** (CLT, PJ ou Estágio), obrigatório ao gerar o termo pela ficha do equipamento e pelo onboarding. A cláusula 3 muda conforme o regime:

@@ -167,6 +167,16 @@ Nessas tabelas nada é apagado: `removido = true`. Leitura para quem acessa o in
 - `dominio_vincular(p_computador, p_ativo)` (TI): liga ou desliga (`p_ativo = null`) um computador de um ativo e aplica a leitura na hora. `dominio_ignorar(p_computador, p_ignorar)` (TI).
 - Normalização: `dom_fabricante` (LENOVO → Lenovo, Dell Inc. → Dell…), `dom_cpu` (sem "(R)", "(TM)", "CPU @ …"), `dom_geracao` (i5-1135G7 → 11ª geração), `dom_serie_valida` (descarta "To be filled by O.E.M." e afins).
 
+### Inventário de IAs
+
+| Tabela | O que guarda |
+|---|---|
+| `ia_ferramentas` | Ferramentas de IA: status na empresa, dados permitidos, treino com os dados, plano, licenças, custo e renovação |
+| `ia_usos` | Quem usa cada ferramenta (setor e/ou login), finalidade, dados usados, conta e frequência. Excluir a ferramenta exclui os usos |
+| `ia_levantamentos` | Setores marcados como levantados (inclusive os que não usam IA) |
+
+Leitura para `admin`, `editor` e `leitor`; alteração para `admin` e `editor`. `atualizado_por` e `atualizado_em` são gravados pelo banco.
+
 ## Regras de acesso (RLS)
 
 | Tabela | Ler | Gravar |
