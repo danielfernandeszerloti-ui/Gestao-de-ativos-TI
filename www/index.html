@@ -20,7 +20,8 @@
 <script src="vendor/xlsx.full.min.js"></script>
 <script src="vendor/jspdf.umd.min.js"></script>
 <script src="vendor/qrcode.js"></script>
-<script src="termo-pdf.js?v=2.15.0"></script>
+<script src="termo-pdf.js?v=2.16.0"></script>
+<script src="termo-ia.js?v=2.16.0"></script>
 <style>
 /* Layout: sidebar fixa de TI à esquerda + área de trabalho com cabeçalho, barra de filtros e tabela; vira barra superior no celular */
 :root{
@@ -228,6 +229,7 @@ legend.l{grid-column:1/-1;font-weight:800;color:var(--heading);font-size:15px;pa
 .seg label{flex:1;text-align:center;padding:9px 10px;cursor:pointer;font-weight:700;color:var(--muted);font-size:14px}
 .seg input{position:absolute;opacity:0;pointer-events:none}
 .seg label:has(input:checked){background:var(--accent-soft);color:var(--accent-2)}
+.iatexto h3{font-size:15.5px;color:var(--ink);margin:18px 0 6px;padding-left:9px;border-left:4px solid var(--accent,#2563eb)}.iatexto p{margin:0 0 9px}.iatexto ol{margin:0 0 9px;padding-left:26px;display:flex;flex-direction:column;gap:5px}
 .regfs .seg{grid-column:1/-1}.regfs .wide{grid-column:1/-1}.regfs .pjf{display:none}.regfs:has(input[value=pj]:checked) .pjf{display:flex}.regfs:has(input[value=pj]:checked) p.pjf{display:block}
 .seg label:has(input:focus-visible){outline:2px solid var(--accent);outline-offset:-2px}
 .pick{border:1px solid var(--border);border-radius:10px;max-height:300px;overflow-y:auto}
@@ -428,6 +430,7 @@ tr.click{cursor:pointer}
 .resnote{background:var(--res-bg);color:var(--res-fg);border:1px solid var(--res-bd);border-radius:10px;padding:10px 12px;font-size:14px}
 @media (max-width:1100px){.odet{grid-template-columns:1fr}}
 @media (max-width:600px){.linkbox{grid-template-columns:1fr}.linkbox .qr{max-width:210px}}
+.iatm{display:none}@media (max-width:600px){.iatm{display:block;margin-top:5px}}
 @media (min-width:861px) and (max-height:820px){
   .brand{padding:14px 18px}
   .navlabel{padding:14px 20px 6px}
@@ -620,7 +623,7 @@ const OBS = {k:"obs", l:"Observações"};
 const fieldsOf = t => [...COMMON, ...TYPES[t].extra, OBS];
 
 // ---------- estado ----------
-const S = { view:"dashboard", q:"", fStatus:"", fSetor:"", items:[], users:[], termos:[], onb:[], onbAtivos:[], onbCheck:[], onbOpc:[], onbMod:[], onbCompras:[], cfg:{}, estMin:[], racks:[], conex:[], vms:[], sist:[], sistItens:[], manut:[], dom:[], domCol:null, iaF:[], iaU:[], iaLev:[], uq:"", ready:false, mode:"loading", canWrite:true };
+const S = { view:"dashboard", q:"", fStatus:"", fSetor:"", items:[], users:[], termos:[], onb:[], onbAtivos:[], onbCheck:[], onbOpc:[], onbMod:[], onbCompras:[], cfg:{}, estMin:[], racks:[], conex:[], vms:[], sist:[], sistItens:[], manut:[], dom:[], domCol:null, iaF:[], iaU:[], iaLev:[], iaAc:[], iaTV:[], uq:"", ready:false, mode:"loading", canWrite:true };
 const cap = { db:null, assets:null, downloads:null };
 let pendingPhoto = null; // {blob, dataUrl}
 let importRows = null;
@@ -760,6 +763,8 @@ async function startSession(session){
       .on("postgres_changes",{event:"*",schema:"public",table:"ia_ferramentas"},()=>sbDeb("ia"))
       .on("postgres_changes",{event:"*",schema:"public",table:"ia_usos"},()=>sbDeb("ia"))
       .on("postgres_changes",{event:"*",schema:"public",table:"ia_levantamentos"},()=>sbDeb("ia"))
+      .on("postgres_changes",{event:"*",schema:"public",table:"ia_aceites"},()=>sbDeb("ia"))
+      .on("postgres_changes",{event:"*",schema:"public",table:"ia_termo_versoes"},()=>sbDeb("ia"))
       .on("postgres_changes",{event:"INSERT",schema:"public",table:"onboarding_eventos"},p=>{ if(OB.sel && p.new && p.new.onboarding_id===OB.sel) sbDeb("onbev"); })
       .subscribe();
   }
@@ -3539,8 +3544,9 @@ const IA = { tab:"usos", f:"todos", setor:"", ferr:"", q:"" };
 
 async function iaLoad(){
   const q=t=>sb.from(t).select("*").then(({data,error})=>error?null:data||[]);
-  const [f,u,l]=await Promise.all([q("ia_ferramentas"),q("ia_usos"),q("ia_levantamentos")]);
-  if(f) S.iaF=f; if(u) S.iaU=u; if(l) S.iaLev=l;
+  const ac=sb.from("ia_aceites").select("id,token,versao,usuario_login,colaborador_nome,colaborador_email,setor,status,criado_em,criado_por,expira_em,aceito_em,nome_aceite,ip,hash,cancelado_em").then(({data,error})=>error?null:data||[]);
+  const [f,u,l,a,tv]=await Promise.all([q("ia_ferramentas"),q("ia_usos"),q("ia_levantamentos"),ac,q("ia_termo_versoes")]);
+  if(f) S.iaF=f; if(u) S.iaU=u; if(l) S.iaLev=l; if(tv) S.iaTV=tv; if(a) iatChegaram(a);
 }
 const iaFerr = id => S.iaF.find(f=>f.id===id);
 const iaUser = login => login ? S.users.find(u=>norm(u.login)===norm(login)) : null;
@@ -3599,14 +3605,17 @@ function iaHTML(){
   const custo=F.reduce((s,f)=>s+(Number(f.custo_mensal)||0),0);
   const acoes=`<div class="actions"><button class="btn" data-act="iaexp">${ICON("down")}Exportar Excel</button>${w?`<button class="btn" data-act="iaferr" data-id="">${ICON("plus")}Nova ferramenta</button><button class="btn primary" data-act="iauso" data-id="" ${F.length?"":"disabled"}>${ICON("plus")}Registrar uso</button>`:""}</div>`;
   const head=`<div class="head"><div><h1>Inventário de IAs</h1><div class="sub">Quais ferramentas de IA cada setor e colaborador usa, com que dados e em que conta.</div></div>${acoes}</div>`;
+  const tab=(k,l)=>`<button class="btn sm ${IA.tab===k?"primary":""}" data-act="iatab" data-v="${k}">${l}</button>`;
+  const abas=`<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">${tab("usos","Usos")}${tab("ferramentas","Ferramentas")}${tab("setores","Por setor")}${tab("termo","Termo de ciência")}</div>`;
+  if(IA.tab==="termo") return head+abas+iatHTML();
   if(!F.length) return head+`<section class="card panel"><h2>Como começar</h2><ol style="margin:0;padding-left:20px;line-height:1.7">
       <li><b>Cadastre as ferramentas</b> que a empresa usa ou quer controlar (ChatGPT, Gemini, Copilot…). Para cada uma, defina o status (aprovada, em avaliação, restrita ou proibida) e até que tipo de dado pode ser usado nela.</li>
       <li><b>Registre os usos</b> por setor ou por colaborador: finalidade, tipo de dado, frequência e se a conta é corporativa ou pessoal.</li>
       <li>O sistema calcula o <b>risco</b> de cada uso, por exemplo dados pessoais de clientes numa conta pessoal, e mostra o <b>progresso por setor</b>.</li></ol>
       ${w?`<div class="foot" style="justify-content:flex-start;margin-top:16px"><button class="btn primary" data-act="iacat">${ICON("plus")}Começar com as ferramentas mais comuns</button><button class="btn" data-act="iaferr" data-id="">Cadastrar uma ferramenta</button></div>
-      <p class="muted" style="margin:10px 0 0;font-size:14px">As mais comuns entram como “em avaliação”, com uso só de dados públicos. Depois você ajusta a política de cada uma.</p>`:""}</section>`;
+      <p class="muted" style="margin:10px 0 0;font-size:14px">As mais comuns entram como “em avaliação”, com uso só de dados públicos. Depois você ajusta a política de cada uma.</p>`:""}
+      <p style="margin:14px 0 0;font-size:14px">O <b>termo de ciência</b> para os colaboradores aceitarem já está disponível: <button class="linkbtn" style="padding:0" data-act="iatab" data-v="termo">abrir o Termo de ciência</button>.</p></section>`;
   const tile=(n,l,mini,act,v)=>`<button class="card tile" data-act="${act}" data-v="${v}"><span class="ti">${l}</span><span class="big">${n}</span><span class="mini">${mini}</span></button>`;
-  const tab=(k,l)=>`<button class="btn sm ${IA.tab===k?"primary":""}" data-act="iatab" data-v="${k}">${l}</button>`;
   let corpo="";
   if(IA.tab==="usos"){
     const chip=(f,l,n)=>`<button class="btn sm ${IA.f===f?"primary":""}" data-act="iaf" data-v="${f}">${l}${n!=null?` (${n})`:""}</button>`;
@@ -3650,11 +3659,12 @@ function iaHTML(){
       ${tile(F.length,"Ferramentas",`${F.filter(f=>f.status==="aprovada").length} aprovada${F.filter(f=>f.status==="aprovada").length===1?"":"s"} · ${F.filter(f=>f.status==="proibida").length} proibida${F.filter(f=>f.status==="proibida").length===1?"":"s"}`,"iatab","ferramentas")}
       ${tile(pessoas,"Colaboradores identificados",`${U.length} registro${U.length===1?"":"s"} de uso`,"iatab","usos")}
       ${tile(altos,"Usos de risco alto",altos?"precisam de ação":"nenhum no momento","iarisco","alto")}
+      ${(()=>{ const r=iatResumo(), v=iatVig(); return tile(`${r.aceito}/${r.total}`,"Termo de IA aceito",v?(r.total-r.aceito?`${r.total-r.aceito} faltam · versão ${esc(v.versao)}`:"todos aceitaram"):"sem versão publicada","iatab","termo"); })()}
       ${tile(`<span style="font-size:.78em">${esc(custo.toLocaleString("pt-BR",{style:"currency",currency:"BRL",maximumFractionDigits:custo%1?2:0}))}</span>`,"Custo mensal","assinaturas cadastradas","iatab","ferramentas")}
     </div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">${tab("usos","Usos")}${tab("ferramentas","Ferramentas")}${tab("setores","Por setor")}</div>${corpo}`;
+    ${abas}${corpo}`;
 }
-function iaRender(){ const ae=document.activeElement; if(ae&&ae.id==="iaq"){ iaUpdate(); return; } const y=window.scrollY; document.getElementById("main").innerHTML=iaHTML(); iaUpdate(); window.scrollTo(0,y); }
+function iaRender(){ const ae=document.activeElement; if(ae&&ae.id==="iaq"){ iaUpdate(); return; } if(ae&&ae.id==="iatq"){ iatUpdate(); return; } const y=window.scrollY; document.getElementById("main").innerHTML=iaHTML(); iaUpdate(); iatUpdate(); window.scrollTo(0,y); }
 
 function iaFerrForm(id){
   const f=id?iaFerr(+id):{status:"avaliacao",categoria:"assistente",dados_permitidos:"publicos",treina_dados:"desconhecido"}; if(!f) return;
@@ -3777,20 +3787,244 @@ function iaClick(a, el){
     ialev:()=>iaLevantado(el.dataset.setor),
     ialevdel:()=>iaExcluir("ia_levantamentos","setor",el.dataset.setor,"Marcação removida."),
   };
-  if(!H[a]) return false; H[a](); return true;
+  if(!H[a]) return iatClick(a,el); H[a](); return true;
 }
 function iaSubmit(f){
   const H={iaFerrForm:iaFerrSubmit,iaUsoForm:iaUsoSubmit,iaLevForm:iaLevSubmit};
-  if(!H[f.id]) return false; H[f.id](f); return true;
+  if(!H[f.id]) return iatSubmit(f); H[f.id](f); return true;
 }
 function iaInput(t){
+  if(iatInput(t)) return true;
   if(t.id==="iaq"){ IA.q=t.value; iaUpdate(); return true; }
   if(t.id==="ia_login"){ const u=iaUser(t.value), s=document.getElementById("ia_setor"); if(u&&u.setor&&s&&!s.value) s.value=u.setor.trim(); return true; }
   return false;
 }
 function iaChange(t){
-  if(t.id==="iasetor"){ IA.setor=t.value; iaUpdate(); return true; }
+  if(iatChange(t)) return true;
+  if(t.id==="iasetor"){ IA.setor=t.value; iaUpdate(); iatUpdate(); return true; }
   if(t.id==="iaferrsel"){ IA.ferr=t.value; iaUpdate(); return true; }
+  return false;
+}
+
+// ---------- termo de ciência e responsabilidade pelo uso de IA ----------
+const IAT_ST = {aceito:["Aceito","st-ok"], pendente:["Aguardando aceite","st-man"], expirado:["Link expirado","st-desc"], anterior:["Aceitou versão anterior","st-res"], nao:["Não enviado","st-bad"]};
+const IAT = { f:"", q:"", sel:new Set() };
+const iatVig = () => S.iaTV.find(v=>v.vigente) || null;
+const iatUrl = a => `${APP_URL}ciencia-ia.html#${a.token}`;
+const iatExp = a => a.status==="pendente" && new Date(a.expira_em) < new Date();
+// situação de cada colaborador na versão vigente
+function iatSit(login){
+  const v=iatVig(), L=S.iaAc.filter(a=>norm(a.usuario_login)===norm(login) && a.status!=="cancelado").sort((a,b)=>String(b.criado_em).localeCompare(String(a.criado_em)));
+  const atual=v?L.find(a=>a.versao===v.versao):null;
+  if(atual) return {st: atual.status==="aceito"?"aceito":iatExp(atual)?"expirado":"pendente", a:atual};
+  const ant=L.find(a=>a.status==="aceito");
+  return ant?{st:"anterior", a:null, ant}:{st:"nao", a:null};
+}
+const iatPill = st => { const [l,c]=IAT_ST[st]; return `<span class="pill ${c}">${l}</span>`; };
+function iatLista(){
+  const q=norm(IAT.q);
+  return S.users.filter(u=>(u.login||"").trim()).map(u=>({u, s:iatSit(u.login)})).filter(({u,s})=>{
+    if(IAT.f==="faltam" && s.st==="aceito") return false; if(IAT.f && IAT.f!=="faltam" && s.st!==IAT.f) return false;
+    if(IA.setor && (u.setor||"").trim()!==IA.setor) return false;
+    if(q && ![u.nome,u.login,u.setor,u.email].some(v=>norm(v).includes(q))) return false;
+    return true;
+  }).sort((a,b)=>Object.keys(IAT_ST).indexOf(b.s.st)-Object.keys(IAT_ST).indexOf(a.s.st)||String(a.u.setor||"").localeCompare(String(b.u.setor||""),"pt-BR")||String(a.u.nome||a.u.login).localeCompare(String(b.u.nome||b.u.login),"pt-BR"));
+}
+function iatResumo(){ const us=S.users.filter(u=>(u.login||"").trim()), c={aceito:0,pendente:0,expirado:0,anterior:0,nao:0}; us.forEach(u=>c[iatSit(u.login).st]++); return {total:us.length, ...c}; }
+function iatLinha({u,s}){
+  const w=S.canWrite, b=(act,ic,lab,id)=>`<button class="ib" data-act="${act}" data-id="${esc(id)}" title="${lab}" aria-label="${lab}">${ICON(ic)}</button>`;
+  const pode=s.st==="nao"||s.st==="anterior"||s.st==="expirado";
+  let quando="";
+  if(s.st==="aceito") quando=`em ${fDH(s.a.aceito_em)}`;
+  else if(s.st==="pendente") quando=`enviado em ${fData(s.a.criado_em)} · vale até ${fData(s.a.expira_em)}`;
+  else if(s.st==="expirado") quando=`expirou em ${fData(s.a.expira_em)}`;
+  else if(s.st==="anterior") quando=`versão ${esc(s.ant.versao)} em ${fData(s.ant.aceito_em)}`;
+  let acts="";
+  if(s.st==="aceito") acts=b("iatpdf","down","Comprovante em PDF",s.a.id);
+  else if(s.st==="pendente") acts=b("iatlink","link","Link para aceite",s.a.id)+(w?b("iatcancel","x","Cancelar link",s.a.id):"");
+  if(s.st==="anterior") acts+=b("iatpdf","down","Comprovante da versão anterior",s.ant.id);
+  if(w && pode) acts+=`<button class="btn sm" data-act="iatgerar" data-login="${esc(u.login)}">${ICON("link")}${s.st==="expirado"?"Novo link":"Gerar link"}</button>`;
+  return `<tr>${w?`<td style="width:34px">${pode?`<input type="checkbox" class="iatsel" data-login="${esc(u.login)}" ${IAT.sel.has(norm(u.login))?"checked":""} aria-label="Selecionar ${esc(u.nome||u.login)}">`:""}</td>`:""}
+    <td><b>${esc(u.nome||u.login)}</b><div class="muted" style="font-size:13px">${esc(u.login)}${u.email?` · ${esc(u.email)}`:""}</div><div class="iatm">${iatPill(s.st)}</div></td>
+    <td>${esc((u.setor||"").trim()||"—")}</td>
+    <td>${iatPill(s.st)}${quando?`<div class="muted" style="font-size:12.5px;margin-top:4px">${quando}</div>`:""}</td>
+    <td><div class="rowacts">${acts}</div></td></tr>`;
+}
+function iatUpdate(){
+  const tb=document.getElementById("iattb"); if(!tb) return;
+  const L=iatLista(), w=S.canWrite;
+  tb.innerHTML=L.map(iatLinha).join("")||`<tr><td colspan="${w?5:4}" class="muted" style="text-align:center;padding:28px">Nenhum colaborador neste filtro.</td></tr>`;
+  const c=document.getElementById("iatcount"); if(c) c.textContent=`${L.length} colaborador${L.length===1?"":"es"}`;
+  const n=[...IAT.sel].length, bb=document.getElementById("iatbulk");
+  if(bb){ bb.disabled=!n; bb.innerHTML=`${ICON("link")}Gerar links${n?` (${n})`:""}`; }
+  const all=document.getElementById("iatall"); if(all){ const el=L.filter(({s})=>["nao","anterior","expirado"].includes(s.st)); all.checked=el.length>0&&el.every(({u})=>IAT.sel.has(norm(u.login))); all.disabled=!el.length; }
+}
+function iatHTML(){
+  const v=iatVig(), w=S.canWrite, adm=SB_ROLE==="admin", r=iatResumo();
+  if(!v) return `<section class="card panel"><h2>Termo de ciência</h2><p class="muted">Nenhuma versão do termo publicada.${adm?"":" Peça a um administrador para publicar."}</p>${adm?`<button class="btn primary" data-act="iatversao">${ICON("plus")}Publicar versão</button>`:""}</section>`;
+  const chip=(f,l,n)=>`<button class="btn sm ${IAT.f===f?"primary":""}" data-act="iatf" data-v="${f}">${l}${n!=null?` (${n})`:""}</button>`;
+  const sel=`border:1px solid var(--border);border-radius:10px;padding:8px 10px;background:var(--surface);color:var(--ink);font:inherit`;
+  const pct=r.total?Math.round(r.aceito*100/r.total):0;
+  return `<section class="card panel">
+      <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start;justify-content:space-between">
+        <div style="min-width:0"><h2 style="margin:0">Termo de Ciência e Responsabilidade pelo Uso de IA</h2>
+          <div class="muted" style="font-size:14px;margin-top:4px">${esc(v.codigo)} · versão ${esc(v.versao)} · política ${esc(v.politica_codigo)} v${esc(v.politica_versao)} · publicada em ${fData(v.publicado_em)}</div>
+          <div style="font-size:14px;margin-top:4px">${v.politica_url?`<a href="${esc(v.politica_url)}" target="_blank" rel="noopener noreferrer">Link da política</a>`:`<span class="muted">Sem link da política: o colaborador vê só o nome dela.</span>`}</div></div>
+        <div class="actions" style="margin:0"><button class="btn" data-act="iatver">${ICON("eye")}Ver termo</button>${adm?`<button class="btn" data-act="iatversao">${ICON("edit")}Política e versões</button>`:""}<button class="btn" data-act="iatexp">${ICON("down")}Exportar Excel</button></div>
+      </div>
+      <div style="margin:16px 0 6px;display:flex;justify-content:space-between;font-size:14px"><b>${r.aceito} de ${r.total} colaboradores aceitaram a versão ${esc(v.versao)}</b><span class="muted">${pct}%</span></div>
+      <div style="height:8px;border-radius:8px;background:var(--border);overflow:hidden"><div style="height:100%;width:${pct}%;background:var(--accent,#2563eb)"></div></div>
+    </section>
+    <section class="card panel">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
+        ${chip("","Todos",r.total)}${chip("faltam","Faltam aceitar",r.total-r.aceito)}${chip("pendente","Aguardando aceite",r.pendente)}${chip("nao","Não enviado",r.nao)}${r.anterior?chip("anterior","Versão anterior",r.anterior):""}${r.expirado?chip("expirado","Link expirado",r.expirado):""}${chip("aceito","Aceitos",r.aceito)}
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px">
+        <select id="iasetor" aria-label="Filtrar por setor" style="${sel}"><option value="">Todos os setores</option>${iaSetores().map(s=>`<option ${IA.setor===s?"selected":""}>${esc(s)}</option>`).join("")}</select>
+        ${w?`<button class="btn primary" id="iatbulk" data-act="iatlote" disabled>${ICON("link")}Gerar links</button>`:""}
+        <span class="muted" id="iatcount" style="font-size:14px"></span>
+        <input id="iatq" type="search" placeholder="Buscar colaborador, login, setor…" value="${esc(IAT.q)}" style="margin-left:auto;min-width:240px;padding:9px 12px;border:1px solid var(--border);border-radius:10px;background:var(--surface);color:var(--ink);font:inherit">
+      </div>
+      <div class="tablewrap"><table><thead><tr>${w?`<th style="width:34px"><input type="checkbox" id="iatall" aria-label="Selecionar todos que podem receber link"></th>`:""}<th>Colaborador</th><th>Setor</th><th>Situação</th><th class="th-r">Ações</th></tr></thead><tbody id="iattb"></tbody></table></div>
+      <p class="muted" style="font-size:13.5px;margin:12px 0 0">Cada colaborador recebe um link pessoal, válido por 30 dias, para ler e aceitar o termo pelo celular ou computador. Ficam registrados nome, data e hora, IP, aparelho, versão do termo e da política, e um código de verificação. Use “Exportar Excel” para ter a lista de links e enviar em massa.</p>
+    </section>`;
+}
+async function iatGerar(logins){
+  const v=iatVig(); if(!v){ toast("Nenhuma versão do termo vigente."); return []; }
+  const alvo=logins.map(l=>S.users.find(u=>norm(u.login)===norm(l))).filter(Boolean).filter(u=>["nao","anterior","expirado"].includes(iatSit(u.login).st));
+  if(!alvo.length){ toast("Esses colaboradores já têm link ou aceite na versão atual."); return []; }
+  // links expirados da versão atual: cancela antes de gerar o novo
+  const exp=alvo.map(u=>iatSit(u.login)).filter(s=>s.st==="expirado").map(s=>s.a.id);
+  if(exp.length){ const {error}=await sb.from("ia_aceites").update({status:"cancelado"}).in("id",exp); if(error){ writeErr(error); return []; } }
+  const rows=alvo.map(u=>({versao:v.versao, usuario_login:u.login, colaborador_nome:(u.nome||"").trim(), colaborador_email:(u.email||"").trim(), setor:(u.setor||"").trim()}));
+  const {data,error}=await sb.from("ia_aceites").insert(rows).select("*"); if(error){ writeErr(error); return []; }
+  await iaLoad(); return data||[];
+}
+function iatLinkModal(id){
+  const a=S.iaAc.find(x=>x.id===id); if(!a) return;
+  const url=iatUrl(a), nome=a.colaborador_nome||a.usuario_login, prim=nome.split(" ")[0];
+  const qr=qrcode(0,"M"); qr.addData(url); qr.make();
+  const msg=`Olá, ${prim}! A TI precisa do seu aceite no Termo de Ciência e Responsabilidade pelo Uso de Inteligência Artificial. Leia e aceite pelo link (leva 2 minutos): ${url}`;
+  const mail=a.colaborador_email?`mailto:${encodeURIComponent(a.colaborador_email).replace(/%40/g,"@")}?subject=${encodeURIComponent("Termo de uso de Inteligência Artificial — aceite")}&body=${encodeURIComponent(msg)}`:"";
+  openModal(`<h2>Link para aceite: ${esc(nome)}</h2><div class="msg" id="iatLinkModal" data-id="${a.id}">
+    <p>Envie para <b>${esc(nome)}</b> ou abra neste aparelho para o aceite na hora.</p>
+    <div class="linkbox"><div class="qr">${qr.createSvgTag({cellSize:4,margin:2,scalable:true})}</div><div style="min-width:0">
+      <label class="fld"><span>Link</span><input id="tUrl" readonly value="${esc(url)}"></label>
+      <div class="acts"><button class="btn primary" data-act="tcopy">${ICON("copy")}Copiar link</button>
+        <a class="btn" href="https://wa.me/?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">WhatsApp</a>
+        ${mail?`<a class="btn" href="${esc(mail)}">${ICON("mail")}E-mail</a>`:""}
+        <a class="btn" href="${esc(url)}" target="_blank" rel="noopener">Abrir</a></div>
+      <p class="muted" style="margin:0">Válido até ${fDH(a.expira_em)}. A tela atualiza sozinha quando o colaborador aceitar.</p>
+    </div></div>
+    <p class="note">O link é pessoal: quem tiver o link consegue aceitar em nome do colaborador. Envie só para ele.</p>
+  </div><div class="foot"><button class="btn" data-act="close">Concluir</button></div>`,"md");
+}
+function iatVerTexto(versao){
+  const v=versao?S.iaTV.find(x=>x.versao===versao):iatVig(); if(!v) return;
+  openModal(`<h2>${esc(v.codigo)} · versão ${esc(v.versao)}</h2><div class="msg iatexto">
+    <p class="muted" style="margin-top:0">Política vinculada: ${esc(v.politica_codigo)} versão ${esc(v.politica_versao)} · publicada em ${fDH(v.publicado_em)}${v.publicado_por?` por ${esc(v.publicado_por)}`:""}</p>
+    ${TERMO_IA.html(v.texto)}</div><div class="foot"><button class="btn" data-act="close">Fechar</button></div>`,"md");
+}
+function iatVersaoModal(){
+  const v=iatVig()||{codigo:"TER-TI-IA-001",politica_codigo:"POL-TI-IA-001",politica_versao:"1.0",texto:"",versao:"0.0",politica_url:""};
+  const aceitos=S.iaAc.filter(a=>a.versao===v.versao&&a.status==="aceito").length;
+  const prox=(()=>{ const p=String(v.versao).split(".").map(Number); p[p.length-1]=(p[p.length-1]||0)+1; return p.join("."); })();
+  const hist=[...S.iaTV].sort((a,b)=>String(b.publicado_em).localeCompare(String(a.publicado_em)));
+  openModal(`<h2>Política e versões do termo</h2>
+    <form class="f" id="iatPolForm"><fieldset>
+      <label class="fld wide"><span>Link da política ${esc(v.politica_codigo)} (vale para a versão atual)</span><input name="politica_url" type="url" maxlength="300" placeholder="https://… (PDF ou página da intranet)" value="${esc(v.politica_url||"")}"></label>
+    </fieldset><div class="foot" style="justify-content:flex-start;margin-top:0"><button class="btn">Salvar link</button></div></form>
+    <h3 style="margin:18px 0 8px;font-size:15px">Publicar nova versão</h3>
+    <p class="muted" style="margin:0 0 10px;font-size:14px">${aceitos?`A versão ${esc(v.versao)} já tem ${aceitos} aceite${aceitos===1?"":"s"} e não pode mais ser alterada. `:""}Ao publicar uma versão nova, os links pendentes da versão anterior deixam de valer e todos os colaboradores aparecem como “Aceitou versão anterior” ou “Não enviado” até aceitar de novo.</p>
+    <form class="f" id="iatVerForm"><fieldset>
+      <label class="fld"><span>Versão do termo <i>*</i></span><input name="versao" required pattern="\\d+(\\.\\d+){0,2}" value="${esc(prox)}"></label>
+      <label class="fld"><span>Código</span><input name="codigo" maxlength="30" value="${esc(v.codigo)}"></label>
+      <label class="fld"><span>Código da política</span><input name="politica_codigo" maxlength="30" value="${esc(v.politica_codigo)}"></label>
+      <label class="fld"><span>Versão da política <i>*</i></span><input name="politica_versao" required maxlength="10" value="${esc(v.politica_versao)}"></label>
+      <label class="fld wide"><span>Texto do termo <i>*</i></span><textarea name="texto" rows="12" style="font-family:ui-monospace,Consolas,monospace;font-size:13px">${esc(v.texto)}</textarea></label>
+      <p class="muted wide" style="margin:0;font-size:13px">Formato: “### Título” para seções, “1. texto” para itens numerados, linha em branco entre parágrafos.</p>
+    </fieldset><div class="foot"><button type="button" class="btn ghost" data-act="close">Cancelar</button><button class="btn primary" id="iatVerBtn">Publicar versão</button></div></form>
+    ${hist.length?`<h3 style="margin:18px 0 8px;font-size:15px">Histórico</h3><ul class="tlist">${hist.map(x=>`<li>${x.vigente?`<span class="pill st-ok">Vigente</span>`:`<span class="pill st-desc">Anterior</span>`}<span class="who"><b>Versão ${esc(x.versao)}</b> · <span class="muted">${fData(x.publicado_em)} · ${S.iaAc.filter(a=>a.versao===x.versao&&a.status==="aceito").length} aceites</span></span><span class="rowacts"><button class="ib" data-act="iatvertxt" data-id="${esc(x.versao)}" title="Ver texto" aria-label="Ver texto">${ICON("eye")}</button></span></li>`).join("")}</ul>`:""}`,"md");
+}
+async function iatPolSubmit(f){
+  const v=iatVig(); if(!v) return; const url=String(new FormData(f).get("politica_url")||"").trim();
+  if(url && !/^https?:\/\//i.test(url)){ toast("O link deve começar com https://"); return; }
+  const {error}=await sb.from("ia_termo_versoes").update({politica_url:url}).eq("versao",v.versao); if(error){ writeErr(error); return; }
+  await iaLoad(); closeModal(); iaRender(); toast("Link da política salvo.");
+}
+async function iatVerSubmit(f){
+  const fd=new FormData(f), g=k=>String(fd.get(k)||"").trim(), atual=iatVig();
+  const row={versao:g("versao"),codigo:g("codigo")||"TER-TI-IA-001",politica_codigo:g("politica_codigo")||"POL-TI-IA-001",politica_versao:g("politica_versao"),texto:String(fd.get("texto")||"").trim(),politica_url:atual?atual.politica_url:"",vigente:false};
+  if(!/^\d+(\.\d+){0,2}$/.test(row.versao)){ toast("Use uma versão como 1.1 ou 2.0."); return; }
+  if(S.iaTV.some(x=>x.versao===row.versao)){ toast(`A versão ${row.versao} já existe.`); return; }
+  if(row.texto.length<50){ toast("Informe o texto do termo."); return; }
+  if(atual && row.texto===atual.texto.trim() && row.politica_versao===atual.politica_versao){ toast("Nada mudou em relação à versão atual."); return; }
+  const b=document.getElementById("iatVerBtn"); b.disabled=true;
+  let r=await sb.from("ia_termo_versoes").insert(row); if(r.error){ b.disabled=false; writeErr(r.error); return; }
+  if(atual){ r=await sb.from("ia_termo_versoes").update({vigente:false}).eq("versao",atual.versao); if(r.error){ await sb.from("ia_termo_versoes").delete().eq("versao",row.versao); b.disabled=false; writeErr(r.error); return; } }
+  r=await sb.from("ia_termo_versoes").update({vigente:true}).eq("versao",row.versao);
+  if(r.error){ if(atual) await sb.from("ia_termo_versoes").update({vigente:true}).eq("versao",atual.versao); await sb.from("ia_termo_versoes").delete().eq("versao",row.versao); b.disabled=false; writeErr(r.error); return; }
+  // links pendentes da versão anterior deixam de valer
+  if(atual){ const pend=S.iaAc.filter(a=>a.versao===atual.versao&&a.status==="pendente").map(a=>a.id); if(pend.length) await sb.from("ia_aceites").update({status:"cancelado"}).in("id",pend); }
+  await iaLoad(); closeModal(); IAT.sel.clear(); iaRender(); toast(`Versão ${row.versao} publicada. Gere os links para os colaboradores aceitarem de novo.`);
+}
+async function iatPDF(id){
+  if(!window.jspdf||!window.TERMO_IA){ toast("A biblioteca de PDF não carregou. Recarregue a página."); return; }
+  toast("Gerando comprovante…");
+  const {data:a,error}=await sb.from("ia_aceites").select("*").eq("id",id).single(); if(error){ writeErr(error); return; }
+  const v=S.iaTV.find(x=>x.versao===a.versao); if(!v){ toast("Versão do termo não encontrada."); return; }
+  const ok=await TERMO_IA.verificar(a,v);
+  if(ok===false){ toast("Atenção: o código de verificação não confere com os dados registrados."); }
+  const d=TERMO_IA.pdf(a,v,await logoData(),{integridade:ok===true});
+  const name=`termo_ia_${slug(a.colaborador_nome||a.usuario_login)}_v${slug(a.versao)}_${String(a.aceito_em||a.criado_em).slice(0,10)}.pdf`;
+  const salvo=await saveFile(name,new Blob([d.output("arraybuffer")],{type:"application/pdf"})); if(salvo) toast("Comprovante baixado.");
+}
+function iatExport(){
+  if(!window.XLSX){ toast("A biblioteca de Excel não carregou. Recarregue a página."); return; }
+  const v=iatVig();
+  const rows=iatLista().map(({u,s})=>{ const a=s.a||s.ant;
+    return {"Colaborador":u.nome||"","Login":u.login,"Setor":(u.setor||"").trim(),"E-mail":u.email||"","Situação":IAT_ST[s.st][0],"Versão":a?a.versao:"",
+      "Link para aceite":s.st==="pendente"?iatUrl(s.a):"","Válido até":s.st==="pendente"?fDH(s.a.expira_em):"","Aceito em":a&&a.status==="aceito"?fDH(a.aceito_em):"",
+      "Nome no aceite":a&&a.status==="aceito"?a.nome_aceite:"","IP":a&&a.status==="aceito"?(a.ip||""):"","Código de verificação":a&&a.status==="aceito"?a.hash:""}; });
+  const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(rows.length?rows:[{"Colaborador":""}]),"Termo de IA");
+  saveFile(`termo_ia_v${v?v.versao:""}_${new Date().toISOString().slice(0,10)}.xlsx`,new Blob([XLSX.write(wb,{bookType:"xlsx",type:"array"})])).then(ok=>{ if(ok) toast(`${rows.length} colaboradores exportados.`); });
+}
+function iatChegaram(novos){
+  const antes=new Map(S.iaAc.map(a=>[a.id,a.status]));
+  if(S.ready && antes.size) novos.filter(a=>a.status==="aceito"&&antes.get(a.id)==="pendente").forEach(a=>{
+    toast(`${a.nome_aceite||a.colaborador_nome||a.usuario_login} aceitou o termo de uso de IA.`);
+    const lm=document.getElementById("iatLinkModal"); if(lm&&lm.dataset.id===a.id) closeModal();
+  });
+  S.iaAc=novos;
+}
+function iatClick(a, el){
+  const id=el.dataset.id;
+  const H={
+    iatf:()=>{ IAT.f=el.dataset.v; iatUpdate(); document.querySelectorAll('[data-act="iatf"]').forEach(b=>b.classList.toggle("primary",b.dataset.v===IAT.f)); },
+    iatver:()=>iatVerTexto(),
+    iatvertxt:()=>iatVerTexto(id),
+    iatversao:()=>iatVersaoModal(),
+    iatexp:()=>iatExport(),
+    iatlink:()=>iatLinkModal(id),
+    iatpdf:()=>iatPDF(id),
+    iatgerar:async()=>{ el.disabled=true; const r=await iatGerar([el.dataset.login]); IAT.sel.delete(norm(el.dataset.login)); iaRender(); if(r.length) iatLinkModal(r[0].id); },
+    iatlote:()=>{ const n=IAT.sel.size; if(!n) return;
+      openModal(`<h2>Gerar ${n} link${n===1?"":"s"}?</h2><div class="msg"><p>Cada colaborador selecionado recebe um link pessoal para o aceite, válido por 30 dias. Depois, use <b>Exportar Excel</b> para ter a lista com os links e enviar por e-mail ou WhatsApp.</p></div>
+        <div class="foot"><button class="btn ghost" data-act="close">Voltar</button><button class="btn primary" data-act="iatloteok">${ICON("link")}Gerar links</button></div>`,"sm"); },
+    iatloteok:async()=>{ el.disabled=true; const r=await iatGerar([...IAT.sel]); closeModal(); IAT.sel.clear(); IAT.f="pendente"; iaRender(); if(r.length) toast(`${r.length} link${r.length===1?"":"s"} gerado${r.length===1?"":"s"}. Use “Exportar Excel” para a lista com os links.`); },
+    iatcancel:()=>{ const x=S.iaAc.find(t=>t.id===id); openModal(`<h2>Cancelar o link?</h2><div class="msg"><p>O link enviado para <b>${esc(x?(x.colaborador_nome||x.usuario_login):"")}</b> deixa de funcionar. Você pode gerar outro depois.</p></div><div class="foot"><button class="btn ghost" data-act="close">Voltar</button><button class="btn danger" data-act="iatcancelok" data-id="${esc(id)}">${ICON("x")}Cancelar link</button></div>`,"sm"); },
+    iatcancelok:async()=>{ const {error}=await sb.from("ia_aceites").update({status:"cancelado"}).eq("id",id); if(error){ writeErr(error); return; } closeModal(); await iaLoad(); iaRender(); toast("Link cancelado."); },
+  };
+  if(!H[a]) return false; H[a](); return true;
+}
+function iatSubmit(f){ const H={iatPolForm:iatPolSubmit,iatVerForm:iatVerSubmit}; if(!H[f.id]) return false; H[f.id](f); return true; }
+function iatInput(t){
+  if(t.id==="iatq"){ IAT.q=t.value; iatUpdate(); return true; }
+  return false;
+}
+function iatChange(t){
+  if(t.classList&&t.classList.contains("iatsel")){ const l=norm(t.dataset.login); if(t.checked) IAT.sel.add(l); else IAT.sel.delete(l); iatUpdate(); return true; }
+  if(t.id==="iatall"){ iatLista().filter(({s})=>["nao","anterior","expirado"].includes(s.st)).forEach(({u})=>{ if(t.checked) IAT.sel.add(norm(u.login)); else IAT.sel.delete(norm(u.login)); }); iatUpdate(); return true; }
   return false;
 }
 

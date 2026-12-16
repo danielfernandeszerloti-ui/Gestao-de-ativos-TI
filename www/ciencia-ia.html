@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#0f1b33">
+<title>Termo de uso de IA — Zerbini</title>
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&display=swap">
+<script src="config.js"></script>
+<script src="vendor/supabase.js"></script>
+<script src="termo-ia.js?v=2.16.0"></script>
+<style>
+/* Mesma identidade da página de assinatura do termo de empréstimo */
+:root{--paper:#ffffff;--bg:#eef2f7;--ink:#1e293b;--muted:#64748b;--line:#d5dde8;--navy:#0f1b33;--blue:#1d4ed8;--soft:#eef4ff;--ok:#0a7a52;--okbg:#e3f7ee;--warn:#955800;--warnbg:#fff2da;--danger:#c62828;
+  --f:"Nunito","Segoe UI",system-ui,-apple-system,sans-serif;color-scheme:light}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font-family:var(--f);font-size:16px;line-height:1.55;padding-block:0 40px}
+.top{background:var(--navy);color:#fff;padding:calc(14px + env(safe-area-inset-top,0px)) 16px 14px}
+.top .in{max-width:760px;margin:0 auto;display:flex;align-items:center;gap:12px}
+.logo{width:42px;height:42px;border-radius:10px;background:#fff;display:grid;place-items:center;flex:none}
+.logo img{width:34px;height:34px}
+.top b{display:block;font-size:18px;font-weight:800;line-height:1.1}
+.top small{font-size:12.5px;opacity:.8}
+main{max-width:760px;margin:0 auto;padding-inline:16px}
+.doc{background:var(--paper);border-radius:14px;box-shadow:0 6px 24px rgba(15,27,51,.08);padding:22px clamp(16px,4vw,32px);margin-top:18px}
+h1{margin:0;font-size:clamp(20px,5vw,26px);font-weight:800;color:var(--navy);line-height:1.2}
+h1 span{display:block;color:var(--blue);font-size:.72em;margin-top:4px}
+.meta{display:flex;flex-wrap:wrap;gap:6px 8px;margin:14px 0 4px}
+.meta span{background:var(--soft);color:var(--navy);border-radius:999px;padding:3px 11px;font-size:13px;font-weight:700}
+.para{margin:14px 0 0;padding:12px 14px;border:1px solid var(--line);border-radius:10px;font-size:15px}
+.para b{color:var(--navy)}
+.texto h3{font-size:16px;font-weight:800;color:var(--navy);margin:22px 0 8px;padding-left:10px;border-left:4px solid var(--blue)}
+.texto p{margin:0 0 10px}
+.texto ol{margin:0 0 10px;padding-left:28px;display:flex;flex-direction:column;gap:7px}
+.texto ol li::marker{color:var(--blue);font-weight:800}
+h2{font-size:15px;font-weight:800;color:var(--navy);margin:26px 0 10px;text-transform:uppercase;letter-spacing:.04em}
+.kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px 18px;border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.kv label{display:block;font-size:12px;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.03em}
+.kv p{margin:2px 0 0;font-weight:700;overflow-wrap:anywhere}
+form{display:flex;flex-direction:column;gap:14px}
+.fld{display:flex;flex-direction:column;gap:5px}
+.fld span{font-size:13px;font-weight:800;color:var(--muted)}
+.fld span i{color:var(--danger);font-style:normal}
+.fld input{font:inherit;border:1px solid var(--line);border-radius:10px;padding:12px;background:#fff;color:var(--ink);width:100%}
+.fld input:focus{outline:0;border-color:var(--blue);box-shadow:0 0 0 3px var(--soft)}
+.check{display:flex;gap:12px;align-items:flex-start;font-weight:700;background:var(--soft);border-radius:10px;padding:14px;cursor:pointer}
+.check input{width:22px;height:22px;margin:0;accent-color:var(--blue);flex:none}
+.btn{font:inherit;font-weight:800;font-size:17px;border:0;border-radius:12px;padding:15px;background:linear-gradient(90deg,#0ea5e9,#2563eb);color:#fff;cursor:pointer}
+.btn:disabled{opacity:.55;cursor:not-allowed}
+.err{color:var(--danger);font-weight:700}
+.state{text-align:center;padding:36px 20px}
+.state .ic{width:64px;height:64px;border-radius:50%;display:grid;place-items:center;margin:0 auto 14px;font-size:32px;font-weight:800}
+.state.ok .ic{background:var(--okbg);color:var(--ok)}
+.state.warn .ic{background:var(--warnbg);color:var(--warn)}
+.state h1{font-size:22px}
+.state p{color:var(--muted);max-width:460px;margin:10px auto 0}
+.code{font-family:ui-monospace,Consolas,monospace;font-weight:700;color:var(--navy);background:var(--soft);border-radius:8px;padding:6px 10px;display:inline-block;margin-top:12px;letter-spacing:.04em}
+.foot{color:var(--muted);font-size:12.5px;margin-top:16px;text-align:center}
+:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+</style>
+</head>
+<body>
+<header class="top"><div class="in"><div class="logo"><img src="img/logo-128.png?v=2" alt="Grupo Zerbini"></div><div><b>Grupo Zerbini</b><small>Uso de Inteligência Artificial · TI</small></div></div></header>
+<main><div class="doc" id="app"><div class="state"><p>Carregando o termo…</p></div></div>
+<p class="foot">Aceite eletrônico registrado com data, hora, IP, versão do termo e código de verificação.</p></main>
+
+<script>
+(() => {
+const $ = s => document.querySelector(s);
+const T = window.TERMO_IA, esc = T.esc, CFG = window.GA_CONFIG || {};
+const app = $("#app");
+const token = decodeURIComponent((location.hash || "").slice(1)).trim();
+const sb = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseKey, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
+
+function estado(cls, ic, titulo, texto, extra = "") {
+  app.innerHTML = `<div class="state ${cls}"><div class="ic">${ic}</div><h1>${titulo}</h1><p>${texto}</p>${extra}</div>`;
+}
+function aceitoView(d) {
+  estado("ok", "✓", "Termo aceito", `Aceite registrado em ${esc(T.fmtDataHora(d.aceito_em))} (horário de Brasília). A TI já tem o registro. Você pode fechar esta página.`,
+    d.hash ? `<div class="code">Código de verificação: ${esc(T.codigo(d.hash))}</div>` : "");
+}
+
+async function carregar() {
+  if (token.length < 32) return estado("warn", "!", "Link incompleto", "Abra o link exatamente como a TI enviou. Se o problema continuar, peça um novo link.");
+  let d;
+  try { const r = await sb.rpc("ia_termo_publico", { p_token: token }); if (r.error) throw r.error; d = r.data; }
+  catch (e) { console.error(e); return estado("warn", "!", "Sem conexão", "Não foi possível carregar o termo. Verifique a internet e recarregue a página."); }
+  if (!d) return estado("warn", "!", "Link inválido", "Este link não existe ou foi digitado errado. Peça um novo link à TI.");
+  if (d.status === "aceito") return aceitoView(d);
+  if (d.status === "cancelado") return estado("warn", "!", "Termo cancelado", "Este termo foi cancelado pela TI. Se você recebeu um link mais recente, use o novo.");
+  if (d.status === "expirado") return estado("warn", "!", "Link expirado", "O prazo para aceitar este termo terminou. Peça um novo link à TI.");
+  if (d.status === "substituido") return estado("warn", "!", "Termo atualizado", "Este termo foi substituído por uma versão mais nova. Peça à TI o link da versão atual.");
+  render(d);
+}
+
+function render(d) {
+  const pol = d.politica_url ? `<a href="${esc(d.politica_url)}" target="_blank" rel="noopener noreferrer">Ler a política (${esc(d.politica_codigo)})</a>` : `Solicite a política ${esc(d.politica_codigo)} à TI se ainda não a recebeu.`;
+  app.innerHTML = `
+    <h1>Termo de Ciência e Responsabilidade<span>Uso de Inteligência Artificial</span></h1>
+    <div class="meta"><span>${esc(d.codigo)}</span><span>Versão ${esc(d.versao)}</span><span>Política ${esc(d.politica_codigo)} · v${esc(d.politica_versao)}</span></div>
+    <div class="para"><b>Política vinculada:</b> Política de Uso de Inteligência Artificial e Proteção de Dados Corporativos. ${pol}</div>
+    <div class="texto">${T.html(d.texto)}</div>
+    <h2>Identificação</h2>
+    <div class="kv">
+      <div><label>Colaborador</label><p>${esc(d.colaborador_nome || d.usuario_login)}</p></div>
+      <div><label>Setor</label><p>${esc(d.setor || "—")}</p></div>
+      <div><label>Login</label><p>${esc(d.usuario_login)}</p></div>
+    </div>
+    <h2>Aceite</h2>
+    <form id="f" novalidate>
+      <label class="fld"><span>Confirme seu nome completo <i>*</i></span><input id="nome" autocomplete="name" required minlength="5" maxlength="150" value="${esc(d.colaborador_nome)}"></label>
+      <label class="check"><input type="checkbox" id="aceite"><span>${esc(T.DECLARACAO)}</span></label>
+      <div class="err" id="err" hidden></div>
+      <button class="btn" id="enviar">Aceitar termo</button>
+      <p style="margin:0;font-size:13px;color:var(--muted)">Ao aceitar, ficam registrados data, hora, endereço IP e aparelho usados, a versão do termo e da política, e um código de verificação do documento.</p>
+    </form>`;
+  $("#f").addEventListener("submit", enviar);
+}
+
+async function enviar(e) {
+  e.preventDefault();
+  const err = $("#err"), btn = $("#enviar"); err.hidden = true;
+  const falha = m => { err.textContent = m; err.hidden = false; };
+  const nome = $("#nome").value.trim().replace(/\s+/g, " ");
+  if (nome.split(" ").length < 2 || nome.length < 5) return falha("Informe seu nome completo (nome e sobrenome).");
+  if (!$("#aceite").checked) return falha("Marque a declaração de que leu e está de acordo com o termo.");
+  btn.disabled = true; btn.textContent = "Registrando aceite…";
+  try {
+    const r = await sb.rpc("ia_aceitar_termo", { p_token: token, p_nome: nome, p_user_agent: navigator.userAgent });
+    if (r.error) throw r.error;
+    window.scrollTo(0, 0); aceitoView(r.data);
+  } catch (ex) {
+    console.error(ex); btn.disabled = false; btn.textContent = "Aceitar termo";
+    falha(ex && ex.message && !/fetch|network/i.test(ex.message) ? ex.message : "Não foi possível registrar o aceite. Verifique a internet e tente de novo.");
+  }
+}
+carregar();
+})();
+</script>
+</body>
+</html>

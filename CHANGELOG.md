@@ -1,5 +1,15 @@
 # Changelog
 
+## [2.16.0] — 2026-12-16
+### Adicionado
+- **Termo de Ciência e Responsabilidade pelo Uso de IA** (TER-TI-IA-001, vinculado à política POL-TI-IA-001), na aba **Termo de ciência** da tela IAs.
+  - Aceite eletrônico pelo colaborador por link pessoal (válido por 30 dias), como os termos de empréstimo: nova página `ciencia-ia.html`, com o texto completo, a identificação e o aceite com nome completo.
+  - Registro de nome, data e hora, IP, aparelho, versão do termo e da política, e código de verificação (SHA-256) calculado pelo banco.
+  - Situação de cada colaborador (aceito, aguardando, não enviado, link expirado, aceitou versão anterior), com filtros, busca e progresso.
+  - Links individuais (copiar, QR Code, WhatsApp, e-mail) e em lote; exportação para Excel com os links.
+  - Comprovante em PDF com o termo completo e o registro do aceite, com verificação de integridade.
+  - Versões: o texto aceito fica congelado; uma versão nova cancela os links pendentes e pede novo aceite. Link da política configurável.
+
 ## [2.15.0] — 2026-12-15
 ### Adicionado
 - **Inventário de IAs** (Ferramentas → IAs): cadastro das ferramentas de IA usadas na empresa e de quem usa cada uma.

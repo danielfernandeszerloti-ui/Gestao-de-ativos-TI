@@ -177,6 +177,13 @@ Nessas tabelas nada é apagado: `removido = true`. Leitura para quem acessa o in
 
 Leitura para `admin`, `editor` e `leitor`; alteração para `admin` e `editor`. `atualizado_por` e `atualizado_em` são gravados pelo banco.
 
+| Tabela | O que guarda |
+|---|---|
+| `ia_termo_versoes` | Versões do Termo de Ciência de IA (texto, código, versão da política, link da política). Uma vigente por vez; o texto fica congelado depois do primeiro aceite. Só `admin` altera |
+| `ia_aceites` | Um link por colaborador e versão: token, situação (pendente, aceito, cancelado), nome, data, IP, aparelho e código de verificação do aceite |
+
+O aceite só é gravado pela função `ia_aceitar_termo` (chamada pela página pública `ciencia-ia.html` com o token); a leitura pública é pela `ia_termo_publico`. O código de verificação é o SHA-256 de id, login, nome cadastrado, setor, nome no aceite, código, versão, hash do texto, código e versão da política e o momento do aceite (UTC, microssegundos), separados por `|`.
+
 ## Regras de acesso (RLS)
 
 | Tabela | Ler | Gravar |
